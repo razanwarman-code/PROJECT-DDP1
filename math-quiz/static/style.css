@@ -54,25 +54,78 @@ body.wrong   { background: var(--red); }
 h1 { margin: 0 0 4px; font-size: 1.7rem; }
 .sub { margin: 0 0 20px; color: var(--muted); }
 
-/* ---------- Menu topik ---------- */
-.topics { display: grid; gap: 12px; }
+/* ---------- Menu topik (papan kayu) ---------- */
+/* Layar menu tanpa kartu putih: papan berdiri langsung di atas latar */
+.card.plain.is-home { max-width: 780px; }
+#home { text-align: center; }
+#home h1 { font-size: 2.3rem; font-weight: 400; margin-bottom: 2px; }
+#home .sub { margin-bottom: 26px; }
+
+.topics { display: grid; gap: 20px; padding: 0 8px 8px; text-align: left; }
 
 .topic {
-  text-align: left;
-  border: 2px solid var(--line);
-  background: #fff;
-  border-radius: 14px;
-  padding: 16px 18px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font: inherit;
-  transition: border-color .15s, transform .1s, box-shadow .15s;
+  --plank-w: 1003;                       /* lebar gambar papan (px asli), dipakai untuk skala ikon */
+  position: relative;
+  display: flex; align-items: center;
+  width: 100%;
+  aspect-ratio: 1003 / 200;
+  container-type: inline-size;           /* ukuran teks & ikon mengikuti lebar papan (satuan cqw) */
+  padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; cursor: pointer; text-align: left;
+  -webkit-tap-highlight-color: transparent;
 }
-.topic:hover { border-color: var(--brand); box-shadow: 0 4px 14px rgba(79, 70, 229, .15); transform: translateY(-1px); }
-.t-title { font-weight: 700; font-size: 1.1rem; }
-.t-desc { color: var(--muted); font-size: .92rem; }
+.topic:focus-visible { outline: 3px solid var(--brand); outline-offset: 6px; border-radius: 14px; }
+
+/* gambar papan: yang biasa + versi menyala (glow kuning) yang muncul saat hover */
+.t-plank, .t-plank-hover { position: absolute; display: block; pointer-events: none; }
+.t-plank { inset: 0; width: 100%; height: 100%; }
+.t-plank-hover {
+  /* gambar glow 1019x216 = 1003x200 + 8px tiap sisi, jadi digeser supaya pas menimpa papan biasa */
+  left: calc(-8 / 1003 * 100%); top: calc(-8 / 200 * 100%);
+  width: calc(1019 / 1003 * 100%); height: calc(216 / 200 * 100%);
+  opacity: 0; transition: opacity .25s ease;
+}
+
+.t-text {
+  position: relative; z-index: 1;
+  width: 62%; margin-left: 6%; padding-bottom: 2.2cqw;   /* sedikit naik karena papan punya bayangan di bawah */
+  display: flex; flex-direction: column; gap: .5cqw;
+}
+.t-title {
+  font-size: clamp(1.15rem, 5.4cqw, 2.5rem); line-height: 1.1; font-weight: 400;
+  color: #fff;
+  -webkit-text-stroke: .15em #4a2800; paint-order: stroke fill;   /* garis tepi cokelat tua */
+  text-shadow: 0 .07em 0 rgba(74, 40, 0, .55);
+  transition: color .2s ease;
+}
+.t-desc {
+  font-size: clamp(.78rem, 2.65cqw, 1.15rem); line-height: 1.28;
+  color: #5c3300;
+}
+
+.t-ico {
+  position: absolute; z-index: 1; right: 3.6%; top: 48%; transform: translateY(-50%);
+  width: calc(var(--iw) / var(--plank-w) * 100%); height: auto;
+  pointer-events: none;
+}
+
+/* hover / fokus keyboard: judul kuning + border menyala */
+@media (hover: hover) and (pointer: fine) {
+  .topic:hover .t-plank-hover { opacity: 1; }
+  .topic:hover .t-title { color: #fff200; -webkit-text-stroke-color: #4d3a00; }
+}
+.topic:focus-visible .t-plank-hover { opacity: 1; }
+.topic:focus-visible .t-title { color: #fff200; -webkit-text-stroke-color: #4d3a00; }
+
+@media (max-width: 560px) {
+  #home h1 { font-size: 1.9rem; }
+  .topics { gap: 16px; padding: 0 4px 4px; }
+  .topic { aspect-ratio: 1003 / 250; }              /* papan lebih tinggi supaya teks lega */
+  .t-text { width: 57%; margin-left: 7%; padding-top: 1cqw; }
+  .t-title { font-size: 1.2rem; }
+  .t-desc { font-size: .8rem; }
+  .t-ico { right: 3.5%; width: calc(var(--iw) / var(--plank-w) * 82%); }
+}
 
 /* ---------- Kuis ---------- */
 .quiz-head {
@@ -81,7 +134,7 @@ h1 { margin: 0 0 4px; font-size: 1.7rem; }
   gap: 12px;
   margin-bottom: 10px;
 }
-.topic-name { font-weight: 700; flex: 1; text-align: center; }
+.topic-name { font-weight: 400; flex: 1; text-align: center; }
 .progress-text { color: var(--muted); font-size: .9rem; white-space: nowrap; }
 
 .link {
@@ -256,11 +309,15 @@ input[type="text"]:disabled { background: #f3f4f6; }
   -webkit-text-stroke: 5px #422006; paint-order: stroke fill;
   text-shadow: 0 2px 0 #422006;
 }
-.streak.pulse { animation: streak-pulse .38s ease-out; }
-@keyframes streak-pulse {
-  0%   { transform: scale(1); }
-  45%  { transform: scale(1.14); }
-  100% { transform: scale(1); }
+/* Combo naik: langsung "pop" besar, tahan sebentar, lalu mengecil halus (diukur dari video referensi) */
+.streak.pulse { animation: combo-pop .36s linear; }
+@keyframes combo-pop {
+  0%   { transform: scale(1);                          filter: brightness(1);    animation-timing-function: cubic-bezier(.1, .9, .3, 1); }
+  12%  { transform: scale(var(--combo-peak, 1.27));    filter: brightness(1.35); animation-timing-function: ease-in-out; }
+  38%  { transform: scale(1.19);                       filter: brightness(1.2);  animation-timing-function: ease-in-out; }
+  52%  { transform: scale(1.09);                       filter: brightness(1.1);  animation-timing-function: ease-out; }
+  66%  { transform: scale(1.03);                       filter: brightness(1.04); animation-timing-function: ease-out; }
+  100% { transform: scale(1);                          filter: brightness(1); }
 }
 @media (max-width: 900px) {
   .streak { top: auto; bottom: 16px; right: 12px; }
@@ -286,20 +343,32 @@ input[type="text"]:disabled { background: #f3f4f6; }
 }
 .streak-t { position: relative; z-index: 1; }
 
-/* ---------- Timer (kiri) ---------- */
+/* ---------- Timer (kiri): gambar stopwatch + isian merah di dalam dial ---------- */
 .timer {
-  position: fixed; top: 76px; left: 6vw; z-index: 10;
-  width: 92px; height: 92px; border-radius: 50%;
-  display: grid; place-items: center;
-  background: #fff; border: 3px solid #111827; color: #111827;
-  font-size: 2.4rem; font-weight: 900; line-height: 1;
-  box-shadow: 0 6px 16px rgba(0,0,0,.18);
-  font-variant-numeric: tabular-nums;
-  -webkit-text-stroke: 5px #fff; paint-order: stroke fill; /* angka tetap terbaca di atas warna merah */
+  --cx: 49.84%; --cy: 56.81%;           /* pusat dial pada gambar */
+  position: fixed; top: 66px; left: 5vw; z-index: 10;
+  width: 124px; aspect-ratio: 322 / 389;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .22));
 }
-.timer.low { border-color: #b91c1c; }
+.timer-body, .timer-fill, .timer-img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.timer-body {
+  background: #fff;
+  -webkit-mask: url(assets/stopwatch_body.png) center / 100% 100% no-repeat;
+          mask: url(assets/stopwatch_body.png) center / 100% 100% no-repeat;
+}
+.timer-fill {   /* sweep pink -> merah; hanya tampil di dalam dial */
+  -webkit-mask: url(assets/stopwatch_dial.png) center / 100% 100% no-repeat;
+          mask: url(assets/stopwatch_dial.png) center / 100% 100% no-repeat;
+}
+.timer-n {
+  position: absolute; left: var(--cx); top: var(--cy); transform: translate(-50%, -50%);
+  font-size: 2.1rem; font-weight: 900; line-height: 1; color: #111827;
+  -webkit-text-stroke: 5px #fff; paint-order: stroke fill;   /* angka tetap terbaca di atas warna merah */
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 900px) {
-  .timer { top: auto; bottom: 16px; left: 12px; width: 64px; height: 64px; font-size: 1.7rem; }
+  .timer { top: auto; bottom: 16px; left: 12px; width: 80px; }
+  .timer-n { font-size: 1.4rem; -webkit-text-stroke-width: 4px; }
 }
 
 /* ---------- Toast ---------- */
@@ -374,18 +443,16 @@ input[type="text"]:disabled { background: #f3f4f6; }
   display: flex; align-items: center; white-space: nowrap; line-height: 1;
   font-size: calc(32px * var(--s));
 }
-.rb-ok   { transform: rotate(-1.2deg); }  .rb-ok span   { color: #05600a; }
-.rb-bad  { transform: rotate(1deg); }     .rb-bad span  { color: #8f1d1d; }
-.rb-skip { transform: rotate(-.5deg); }   .rb-skip span { color: #6d7316; left: 21%; }
+.rb-ok   { --rot: -1.2deg; }  .rb-ok span   { color: #05600a; }
+.rb-bad  { --rot: 1deg; }     .rb-bad span  { color: #8f1d1d; }
+.rb-skip { --rot: -.5deg; }   .rb-skip span { color: #6d7316; left: 21%; }
 
 /* Tombol bergambar */
-.paper-actions { display: flex; justify-content: center; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 30px; }
-.img-btn { border: 0; padding: 0; background: none; cursor: pointer; line-height: 0; transition: transform .15s; }
+.paper-actions { display: flex; justify-content: center; align-items: center; gap: 36px; flex-wrap: wrap; margin-top: 30px; }
+.img-btn { border: 0; padding: 0; background: none; cursor: pointer; line-height: 0; }
 .img-btn img { width: calc(var(--w) * var(--sb) * 1px); height: auto; }
-.tilt-a { transform: rotate(1.5deg); }
-.tilt-b { transform: rotate(-3deg); }
-.img-btn:hover { transform: rotate(0deg) scale(1.06); }
-.img-btn:active { transform: scale(.97); }
+.tilt-a { --rot: 1.5deg; }
+.tilt-b { --rot: -3deg; }
 .img-btn:focus-visible { outline: 3px solid var(--brand); outline-offset: 4px; border-radius: 12px; }
 
 /* Review: kartu terpisah di bawah kertas */
@@ -405,4 +472,71 @@ input[type="text"]:disabled { background: #f3f4f6; }
   .ribbons { justify-items: center; }
   .review-card { padding: 20px 14px; }
 }
-@media (prefers-reduced-motion: reduce) { .img-btn { transition: none; } }
+
+
+/* =====================================================================
+   ANIMASI HOVER (meniru video referensi)
+   Saat di-hover elemen MEMBESAR lalu bergoyang miring kiri-kanan (sway, diatur
+   di app.js). Tombol bergambar & ← Menu 1.2x, Periksa/Lanjut 1.1x, kartu/opsi
+   membesar tipis + bayangan. Kertas hasil tidak ikut bergerak.
+   Ubah angkanya lewat variabel di bawah ini.
+   ===================================================================== */
+:root {
+  --ease-pop: cubic-bezier(.34, 1.45, .64, 1);  /* melenting sedikit di akhir */
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --combo-peak: 1.27;      /* seberapa besar badge combo saat "pop" */
+  --hover-grow: 1.2;       /* tombol bergambar & ← Menu */
+  --hover-grow-sm: 1.1;    /* tombol Periksa / Lanjut */
+  --topic-grow: 1.05;      /* papan topik membesar saat hover */
+  --sway-deg: 2.5;         /* miring kiri-kanan saat hover (derajat); tiap elemen bisa punya --sway-amp sendiri */
+}
+
+/* elemen yang rotasi dasarnya (--rot) harus tetap ada saat di-scale */
+.img-btn, .rb {
+  transform: rotate(var(--rot, 0deg)) scale(var(--sc, 1));
+  transition: transform .3s var(--ease-pop);
+}
+.link {
+  display: inline-block; transform: scale(var(--sc, 1)); transform-origin: left center;
+  transition: transform .3s var(--ease-pop);
+}
+.primary { transform: scale(var(--sc, 1)); transition: transform .3s var(--ease-out), background .15s; }
+
+.topic    { transition: transform .3s var(--ease-pop); }
+.option   { transition: border-color .15s, background .15s, color .15s, transform .3s var(--ease-pop); }
+.pill     { transition: transform .3s var(--ease-pop), box-shadow .15s, background .15s, color .15s; }
+.r-toggle { transition: transform .3s var(--ease-pop), border-color .15s, background .15s; }
+.r-card   { transition: transform .3s var(--ease-pop), box-shadow .25s; }
+
+/* hover hanya untuk perangkat dengan mouse (di layar sentuh tidak "menempel") */
+@media (hover: hover) and (pointer: fine) {
+  .link:hover, .link:focus-visible,
+  .img-btn:hover, .img-btn:focus-visible { --sc: var(--hover-grow); }
+  .primary:hover:not(:disabled) { --sc: var(--hover-grow-sm); }
+  .img-btn:hover, .rb:hover { position: relative; z-index: 2; }  /* yang di-hover tampil di atas tetangganya */
+
+  .topic:hover    { transform: scale(var(--topic-grow, 1.05)); z-index: 2; }
+  .option:hover:not(:disabled) { transform: scale(1.04); }
+  .pill:hover, .r-toggle:hover { transform: scale(1.08); }
+  .r-card:hover   { transform: scale(1.015); box-shadow: 0 10px 24px rgba(0, 0, 0, .12); }
+  .rb:hover       { --sc: 1.1; --rot: 0deg; }
+}
+
+/* ditekan (semua perangkat) */
+.img-btn:active { --sc: 1.06; }
+.primary:active:not(:disabled) { --sc: .96; }
+.topic:active { transform: scale(.98); }
+.r-card:active { transform: scale(.985); }
+.option:active:not(:disabled) { transform: scale(.97); }
+.pill:active, .r-toggle:active { transform: scale(.94); }
+
+@media (prefers-reduced-motion: reduce) {
+  .img-btn, .rb, .link, .primary, .topic, .option, .pill, .r-toggle, .r-card { transition: none; }
+}
+
+/* amplitudo goyang (derajat) per elemen; bawaan = --sway-deg */
+.r-card { --sway-amp: .5; }
+.topic { --sway-amp: 1; }   /* papan menu goyang tipis ±1° */
+.option { --sway-amp: .8; }
+.rb { --sway-amp: 1.6; }
+.pill, .r-toggle, .primary { --sway-amp: 2; }

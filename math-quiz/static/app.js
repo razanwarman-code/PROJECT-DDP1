@@ -21,7 +21,9 @@ function rich(text) {
 
 function show(name) {
   for (const id of ["home", "quiz", "result"]) $(id).classList.toggle("hidden", id !== name);
-  document.querySelector("main.card").classList.toggle("plain", name === "result"); // hasil: tanpa kartu putih
+  const card = document.querySelector("main.card");
+  card.classList.toggle("plain", name === "result" || name === "home"); // menu & hasil: tanpa kartu putih
+  card.classList.toggle("is-home", name === "home");
 }
 
 function setTheme(t) {
@@ -36,6 +38,14 @@ async function api(path, opts) {
 }
 
 // ---------- menu ----------
+// Ikon di sisi kanan papan topik (w = lebar gambar asli dalam px). Topik baru tanpa ikon tetap tampil, hanya teks.
+const TOPIC_ICONS = {
+  "bilangan-bulat":   { file: "ikon_operasi.png",         w: 199 },
+  "pecahan":          { file: "ikon_pecahan.png",         w: 293 },
+  "persamaan-linear": { file: "ikon_persamaan.png",       w: 266 },
+  "pertidaksamaan":   { file: "ikon_pertidaksamaan.png",  w: 244 },
+};
+
 async function loadTopics() {
   const box = $("topics");
   try {
@@ -45,7 +55,12 @@ async function loadTopics() {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "topic";
-      b.innerHTML = `<span class="t-title">${esc(t.title)}</span><span class="t-desc">${esc(t.desc)}</span>`;
+      const ico = TOPIC_ICONS[t.id];
+      b.innerHTML =
+        `<img class="t-plank" src="assets/papan.png" alt="" width="1003" height="200">` +
+        `<img class="t-plank-hover" src="assets/papan_hover.png" alt="" width="1019" height="216">` +
+        `<span class="t-text"><span class="t-title">${esc(t.title)}</span><span class="t-desc">${esc(t.desc)}</span></span>` +
+        (ico ? `<img class="t-ico" src="assets/${ico.file}" alt="" style="--iw:${ico.w}" width="${ico.w}">` : "");
       b.onclick = () => startTopic(t);
       box.appendChild(b);
     }
@@ -114,7 +129,8 @@ function drawTimer(left, total) {
   if (!el) return;
   const low = left <= WARN_AT;
   const deg = (1 - left / total) * 360; // lingkaran terisi searah jarum jam
-  el.style.background = `conic-gradient(${low ? "#ef4444" : "#fca5a5"} ${deg}deg, #fff 0)`;
+  $("timer-fill").style.background =
+    `conic-gradient(from 0deg at var(--cx) var(--cy), ${low ? "#ef4444" : "#fca5a5"} ${deg}deg, transparent 0)`;
   $("timer-n").textContent = Math.ceil(left);
   el.classList.toggle("low", low);
 }
@@ -453,3 +469,57 @@ document.addEventListener("keydown", (e) => {
 });
 
 loadTopics();
+
+
+// ---------- goyang miring kiri-kanan saat hover (meniru tombol Back di video referensi) ----------
+// Amplitudo naik halus saat kursor masuk dan turun halus saat keluar; gerakan sinus ±amp derajat, periode 2 detik.
+(function () {
+  const SEL = ".link, .img-btn, .primary, .topic, .option, .pill, .r-toggle, .r-card, .rb";
+  const PERIOD = 2000, EASE_MS = 250;
+  const canHover = matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!canHover || reduce) return;
+
+  const active = new Map(); // elemen -> {amp, target, max, t0, last}
+  let raf = null;
+
+  function tick(now) {
+    for (const [el, st] of active) {
+      const dt = now - st.last;
+      st.last = now;
+      st.amp += (st.target - st.amp) * (1 - Math.exp(-dt / EASE_MS));
+      const angle = st.amp * Math.sin((2 * Math.PI * (now - st.t0)) / PERIOD);
+      el.style.rotate = `${angle.toFixed(3)}deg`;
+      if (!el.isConnected || (st.target === 0 && st.amp < 0.01)) {
+        el.style.removeProperty("rotate");
+        active.delete(el);
+      }
+    }
+    raf = active.size ? requestAnimationFrame(tick) : null;
+  }
+
+  function start(el) {
+    if (el.disabled) return;
+    const max = parseFloat(getComputedStyle(el).getPropertyValue("--sway-amp")) ||
+                parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sway-deg")) || 2.5;
+    const now = performance.now();
+    const st = active.get(el);
+    if (st) { st.target = max; st.max = max; return; }
+    active.set(el, { amp: 0, target: max, max, t0: now, last: now });
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+
+  function stop(el) {
+    const st = active.get(el);
+    if (st) st.target = 0;
+  }
+
+  document.addEventListener("mouseover", (e) => {
+    const el = e.target.closest(SEL);
+    if (el && !el.contains(e.relatedTarget)) start(el);
+  });
+  document.addEventListener("mouseout", (e) => {
+    const el = e.target.closest(SEL);
+    if (el && !el.contains(e.relatedTarget)) stop(el);
+  });
+})();
