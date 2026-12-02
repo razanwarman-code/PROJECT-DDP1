@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Latihan Matematika</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
-  <main class="card">
+  <main class="card plain is-home">
 
     <!-- Layar 1: pilih topik -->
     <section id="home" class="screen">
@@ -25,7 +25,12 @@
       </header>
       <div class="bar"><div id="bar-fill"></div></div>
 
-      <div id="timer" class="timer" aria-label="Sisa waktu"><span id="timer-n">20</span></div>
+      <div id="timer" class="timer" role="timer" aria-label="Sisa waktu">
+        <div class="timer-body"></div>
+        <div id="timer-fill" class="timer-fill"></div>
+        <img class="timer-img" src="assets/stopwatch.png" alt="" width="322" height="389">
+        <span id="timer-n" class="timer-n">20</span>
+      </div>
 
       <div id="streak" class="streak hidden" aria-live="polite">
         <span class="streak-n">
@@ -82,6 +87,6 @@
 
   </main>
   <div id="toast" class="toast hidden" role="status"></div>
-  <script src="app.js?v=11"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>
