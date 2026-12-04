@@ -4,7 +4,9 @@
 
 API:
     GET  /api/topics
-    GET  /api/questions?topic=pecahan&count=10
+    GET  /api/questions?topic=pecahan&count=10&difficulty=normal
+         count 1-100 (bilangan bulat), difficulty easy | normal | hard (kosong: naik bertahap 1 -> 3)
+         nilai di luar aturan -> 400
     POST /api/check   {"id": "...", "answer": "1/2"}   (pilihan ganda: answer = nomor opsi)
     POST /api/reveal  {"id": "..."}   waktu habis: kirim kunci jawaban, soal ditutup
 
@@ -14,6 +16,7 @@ sebelum siswa menjawab.
 import json
 import os
 import random
+import re
 import secrets
 import threading
 from collections import OrderedDict
@@ -25,7 +28,7 @@ import generator
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 STORE = OrderedDict()  # id soal -> soal lengkap (dengan kunci jawaban)
 LOCK = threading.Lock()
-MAX_STORE = 5000
+MAX_STORE = 10000  # sesi 100 soal memakai 100 slot, jadi cukup untuk ~100 sesi sekaligus
 
 
 def remember(q):
@@ -60,11 +63,14 @@ class Handler(SimpleHTTPRequestHandler):
             topic = params.get("topic", [""])[0]
             if topic not in generator.TOPICS:
                 return self._json({"error": "Topik tidak ditemukan"}, 404)
-            try:
-                count = max(1, min(20, int(params.get("count", ["10"])[0])))
-            except ValueError:
-                count = 10
-            questions = generator.generate_set(topic, count, random.Random())
+            raw_count = params.get("count", ["10"])[0].strip()
+            if not re.fullmatch(r"[0-9]{1,3}", raw_count) or not 1 <= int(raw_count) <= generator.MAX_COUNT:
+                return self._json({"error": f"Jumlah soal harus bilangan bulat 1-{generator.MAX_COUNT}."}, 400)
+            count = int(raw_count)
+            difficulty = params.get("difficulty", [None])[0]   # kosong = naik bertahap (Map Belajar)
+            if difficulty is not None and difficulty not in generator.DIFFICULTY:
+                return self._json({"error": "Tingkat kesulitan harus easy, normal, atau hard."}, 400)
+            questions = generator.generate_set(topic, count, random.Random(), difficulty=difficulty)
             return self._json({
                 "topic": topic,
                 "questions": [generator.public_view(q, remember(q)) for q in questions],
