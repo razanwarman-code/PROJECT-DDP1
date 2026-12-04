@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Halaman Orang Tua</title>
+<style>
+  :root {
+    --latar: #f6f7fb;
+    --kartu: #ffffff;
+    --teks: #1f2430;
+    --teks-2: #5d6475;
+    --garis: #e3e6ee;
+    --utama: #2f6fde;
+    --seri-benar: #257de0;
+    --seri-salah: #f47230;
+    --baik: #0a7a1f;
+    --baik-latar: #e3f6e6;
+    --perlu: #b4470f;
+    --perlu-latar: #fdeee4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--latar);
+    color: var(--teks);
+    line-height: 1.5;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 16px 16px 48px; }
+  .atas { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .atas a { color: var(--utama); font-weight: 600; text-decoration: none; padding: 10px 0; }
+  h1 { font-size: 1.6rem; margin: 4px 0 16px; }
+  h2 { font-size: 1.15rem; margin: 0 0 12px; }
+  section.kartu, .kartu {
+    background: var(--kartu); border: 1px solid var(--garis); border-radius: 16px;
+    padding: 18px; margin-bottom: 16px;
+  }
+  button, input { font: inherit; }
+  .tombol {
+    min-height: 48px; padding: 10px 18px; border-radius: 12px; border: 0;
+    background: var(--utama); color: #fff; font-weight: 700; cursor: pointer;
+  }
+  .tombol.kedua { background: #fff; color: var(--teks); border: 1px solid var(--garis); }
+  .tombol.bahaya { background: #fff; color: #b42318; border: 1px solid #f3c1bc; }
+  .tombol.bahaya.yakin { background: #b42318; color: #fff; }
+  .tombol:focus-visible, .tautan:focus-visible, input:focus-visible { outline: 3px solid var(--utama); outline-offset: 2px; }
+  .tautan { background: none; border: 0; color: var(--utama); font-weight: 600; cursor: pointer; padding: 8px 0; }
+
+  /* Kunci PIN */
+  #kunci { max-width: 380px; margin: 24px auto; text-align: center; }
+  #kunci p { color: var(--teks-2); margin: 0 0 14px; }
+  .kolom-pin {
+    display: block; width: 100%; max-width: 220px; margin: 0 auto 10px; padding: 12px;
+    font-size: 1.6rem; letter-spacing: .5em; text-align: center;
+    border: 2px solid var(--garis); border-radius: 12px;
+  }
+  .label-pin { display: block; font-weight: 600; margin: 8px 0 6px; }
+  .pesan { min-height: 1.5em; color: #b42318; font-weight: 600; margin: 6px 0; }
+  .pesan.ok { color: var(--baik); }
+
+  /* Ringkasan */
+  .grid-angka { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .angka { background: var(--kartu); border: 1px solid var(--garis); border-radius: 14px; padding: 14px; }
+  .angka span { display: block; color: var(--teks-2); font-size: .9rem; }
+  .angka b { display: block; font-size: 1.7rem; line-height: 1.2; }
+  .angka small { color: var(--teks-2); }
+
+  .dua-kolom { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 640px) { .dua-kolom { grid-template-columns: 1fr; } }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; margin: 0 6px 8px 0; font-weight: 600; }
+  .chip.baik { background: var(--baik-latar); color: var(--baik); }
+  .chip.perlu { background: var(--perlu-latar); color: var(--perlu); }
+  .kosong { color: var(--teks-2); margin: 0; }
+
+  /* Tabel */
+  .gulir { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--garis); white-space: nowrap; }
+  th { color: var(--teks-2); font-weight: 600; font-size: .85rem; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .status { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+  .status.dikuasai { color: var(--baik); }
+  .status.sering-salah { color: var(--perlu); }
+  .status.berlatih, .status.baru-mulai { color: var(--teks-2); }
+
+  /* Grafik aktivitas 7 hari */
+  .grafik-kepala { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  .legenda { display: flex; gap: 14px; font-size: .9rem; color: var(--teks-2); }
+  .legenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .grafik { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; height: 180px; align-items: end; margin-top: 12px; padding-bottom: 4px; border-bottom: 1px solid var(--garis); }
+  .kolom { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; cursor: default; }
+  .kolom .total { text-align: center; font-size: .85rem; font-weight: 600; color: var(--teks); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .batang { display: flex; flex-direction: column; gap: 2px; width: min(36px, 100%); margin: 0 auto; }
+  .seg { width: 100%; }
+  .seg.salah { background: var(--seri-salah); }
+  .seg.benar { background: var(--seri-benar); }
+  .batang > .seg:first-child { border-radius: 4px 4px 0 0; }
+  .label-hari { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; text-align: center; font-size: .85rem; color: var(--teks-2); margin-top: 6px; }
+  .tip {
+    position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    background: #1f2430; color: #fff; font-size: .82rem; padding: 6px 10px; border-radius: 8px; white-space: nowrap;
+    pointer-events: none; opacity: 0; transition: opacity .12s; z-index: 2;
+  }
+  .kolom:hover .tip, .kolom:focus .tip { opacity: 1; }
+  .kolom:focus { outline: 2px solid var(--utama); outline-offset: 2px; border-radius: 6px; }
+
+  /* Badge */
+  .daftar-badge { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .badge { text-align: center; padding: 12px 8px; border-radius: 14px; background: #fffaf0; border: 1px solid #f6e3b4; }
+  .badge.terkunci { background: #f4f5f7; border-color: var(--garis); }
+  .badge.terkunci img { filter: grayscale(1); opacity: .4; }
+  .badge img { width: 56px; height: 56px; }
+  .badge b { display: block; font-size: .95rem; }
+  .badge span { display: block; color: var(--teks-2); font-size: .82rem; }
+
+  .catatan { color: var(--teks-2); font-size: .9rem; }
+  .baris-tombol { display: flex; flex-wrap: wrap; gap: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="atas">
+    <a href="index.html">← Kembali ke permainan</a>
+    <button type="button" class="tombol kedua" id="tombol-kunci" hidden>Kunci halaman</button>
+  </div>
+  <h1>Halaman Orang Tua</h1>
+
+  <!-- ============ Kunci PIN ============ -->
+  <section class="kartu" id="kunci" aria-labelledby="judul-kunci">
+    <h2 id="judul-kunci">Masukkan PIN</h2>
+    <p id="keterangan-kunci">Halaman ini untuk orang tua atau guru.</p>
+
+    <form id="form-buka" hidden>
+      <label class="label-pin" for="pin-buka">PIN (4 angka)</label>
+      <input class="kolom-pin" id="pin-buka" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" required>
+      <div class="pesan" id="pesan-buka" role="alert"></div>
+      <button class="tombol" type="submit">Buka</button>
+      <div><button type="button" class="tautan" id="tombol-lupa">Lupa PIN?</button></div>
+    </form>
+
+    <form id="form-buat" hidden>
+      <label class="label-pin" for="pin-baru">Buat PIN baru (4 angka)</label>
+      <input class="kolom-pin" id="pin-baru" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" required>
+      <label class="label-pin" for="pin-ulang">Ketik ulang PIN</label>
+      <input class="kolom-pin" id="pin-ulang" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" required>
+      <div class="pesan" id="pesan-buat" role="alert"></div>
+      <button class="tombol" type="submit">Simpan PIN</button>
+      <div><button type="button" class="tautan" id="tombol-batal-buat" hidden>Batal</button></div>
+    </form>
+
+    <form id="form-lupa" hidden>
+      <p>Jawab soal ini untuk membuat PIN baru. Data permainan tidak dihapus.</p>
+      <label class="label-pin" for="jawab-lupa" id="soal-lupa"></label>
+      <input class="kolom-pin" id="jawab-lupa" type="text" inputmode="numeric" autocomplete="off" maxlength="5" required style="letter-spacing:.1em">
+      <div class="pesan" id="pesan-lupa" role="alert"></div>
+      <button class="tombol" type="submit">Lanjut</button>
+      <div><button type="button" class="tautan" id="tombol-batal-lupa">Batal</button></div>
+    </form>
+  </section>
+
+  <!-- ============ Dasbor ============ -->
+  <div id="dasbor" hidden>
+    <section class="kartu" aria-labelledby="judul-ringkas">
+      <h2 id="judul-ringkas">Ringkasan</h2>
+      <div class="grid-angka" id="ringkasan"></div>
+      <p class="catatan" id="terakhir-main"></p>
+    </section>
+
+    <div class="dua-kolom">
+      <section class="kartu" aria-labelledby="judul-kuasai">
+        <h2 id="judul-kuasai">✅ Sudah dikuasai</h2>
+        <div id="dikuasai"></div>
+      </section>
+      <section class="kartu" aria-labelledby="judul-salah">
+        <h2 id="judul-salah">⚠️ Sering salah</h2>
+        <div id="sering-salah"></div>
+      </section>
+    </div>
+
+    <section class="kartu" aria-labelledby="judul-aktivitas">
+      <div class="grafik-kepala">
+        <h2 id="judul-aktivitas">Soal dijawab, 7 hari terakhir</h2>
+        <div class="legenda" aria-hidden="true">
+          <span><i style="background:var(--seri-benar)"></i>Benar</span>
+          <span><i style="background:var(--seri-salah)"></i>Salah</span>
+        </div>
+      </div>
+      <div class="grafik" id="grafik" role="list" aria-label="Jumlah soal per hari"></div>
+      <div class="label-hari" id="label-hari" aria-hidden="true"></div>
+    </section>
+
+    <section class="kartu" aria-labelledby="judul-topik">
+      <h2 id="judul-topik">Per topik</h2>
+      <div class="gulir">
+        <table>
+          <thead>
+            <tr><th>Topik</th><th class="n">Benar</th><th class="n">Salah</th><th class="n">Akurasi</th><th class="n">10 terakhir</th><th>Status</th></tr>
+          </thead>
+          <tbody id="tabel-topik"></tbody>
+        </table>
+      </div>
+      <p class="catatan">"Dikuasai" artinya minimal 80% benar dari 10 jawaban terakhir di topik itu (setelah minimal 5 soal). "Sering salah" artinya di bawah 60%.</p>
+    </section>
+
+    <section class="kartu" aria-labelledby="judul-badge">
+      <h2 id="judul-badge">Badge</h2>
+      <div class="daftar-badge" id="daftar-badge"></div>
+    </section>
+
+    <section class="kartu" aria-labelledby="judul-riwayat">
+      <h2 id="judul-riwayat">Jawaban terakhir</h2>
+      <div class="gulir">
+        <table>
+          <thead><tr><th>Waktu</th><th>Topik</th><th>Hasil</th></tr></thead>
+          <tbody id="tabel-riwayat"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="kartu" aria-labelledby="judul-atur">
+      <h2 id="judul-atur">Pengaturan</h2>
+      <div class="baris-tombol">
+        <button type="button" class="tombol kedua" id="tombol-ganti-pin">Ganti PIN</button>
+        <button type="button" class="tombol bahaya" id="tombol-hapus">Hapus semua koin, badge, dan riwayat</button>
+      </div>
+      <p class="pesan ok" id="pesan-atur" role="status"></p>
+      <p class="catatan">Semua data hanya tersimpan di perangkat ini (localStorage browser). Tidak ada data anak yang dikirim ke server dan tidak perlu akun. PIN hanya supaya anak tidak membuka halaman ini, bukan pengaman data.</p>
+    </section>
+  </div>
+</main>
+
+<script src="rewards.js"></script>
+<script>
+(function () {
+  'use strict';
+  var KUNCI_PIN = 'parentPin';
+  var KUNCI_SESI = 'parentBuka';
+  var MAKS_SALAH = 5;
+  var JEDA_MS = 30000;
+
+  function $(id) { return document.getElementById(id); }
+  function aman(t) {
+    return String(t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // ---------- PIN ----------
+  // Hash sederhana (FNV-1a) supaya PIN tidak tersimpan apa adanya. Bukan kriptografi.
+  function hash(teks) {
+    var h = 0x811c9dc5;
+    for (var putaran = 0; putaran < 500; putaran++) {
+      for (var i = 0; i < teks.length; i++) {
+        h ^= teks.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+      }
+      teks = h.toString(16) + teks;
+    }
+    return h.toString(16);
+  }
+  function bacaPin() {
+    try { var d = JSON.parse(localStorage.getItem(KUNCI_PIN) || 'null'); return d && d.hash ? d : null; } catch (e) { return null; }
+  }
+  function simpanPin(pin) {
+    var garam = Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem(KUNCI_PIN, JSON.stringify({ garam: garam, hash: hash(garam + ':' + pin) })); } catch (e) { /* abaikan */ }
+  }
+  function cocok(pin) {
+    var d = bacaPin();
+    return !!d && d.hash === hash(d.garam + ':' + pin);
+  }
+  function terbuka() {
+    try { return sessionStorage.getItem(KUNCI_SESI) === '1'; } catch (e) { return false; }
+  }
+  function setTerbuka(nilai) {
+    try { if (nilai) sessionStorage.setItem(KUNCI_SESI, '1'); else sessionStorage.removeItem(KUNCI_SESI); } catch (e) { /* abaikan */ }
+  }
+
+  var salahBerapa = 0;
+  var dikunciSampai = 0;
+  var jawabanLupa = null;
+
+  function tampilkanForm(nama) {
+    ['form-buka', 'form-buat', 'form-lupa'].forEach(function (id) { $(id).hidden = id !== nama; });
+    var judul = { 'form-buka': 'Masukkan PIN', 'form-buat': 'Buat PIN', 'form-lupa': 'Lupa PIN' }[nama];
+    $('judul-kunci').textContent = judul;
+    $('keterangan-kunci').textContent = nama === 'form-buat'
+      ? 'Buat PIN 4 angka supaya hanya orang tua atau guru yang bisa membuka halaman ini.'
+      : 'Halaman ini untuk orang tua atau guru.';
+    var pertama = $(nama).querySelector('input');
+    if (pertama) { pertama.value = ''; setTimeout(function () { pertama.focus(); }, 0); }
+    $(nama).querySelectorAll('.pesan').forEach(function (p) { p.textContent = ''; });
+    $('tombol-batal-buat').hidden = !(nama === 'form-buat' && bacaPin() && terbuka());
+  }
+  $('tombol-batal-buat').addEventListener('click', keDasbor);
+
+  function keKunci() {
+    $('dasbor').hidden = true;
+    $('kunci').hidden = false;
+    $('tombol-kunci').hidden = true;
+    tampilkanForm(bacaPin() ? 'form-buka' : 'form-buat');
+  }
+
+  function keDasbor() {
+    $('kunci').hidden = true;
+    $('dasbor').hidden = false;
+    $('tombol-kunci').hidden = false;
+    gambar();
+  }
+
+  $('form-buka').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var pesan = $('pesan-buka');
+    var sisa = dikunciSampai - Date.now();
+    if (sisa > 0) { pesan.textContent = 'Terlalu banyak percobaan. Tunggu ' + Math.ceil(sisa / 1000) + ' detik.'; return; }
+    var pin = $('pin-buka').value.trim();
+    if (cocok(pin)) {
+      salahBerapa = 0;
+      setTerbuka(true);
+      keDasbor();
+    } else {
+      salahBerapa += 1;
+      $('pin-buka').value = '';
+      if (salahBerapa >= MAKS_SALAH) {
+        salahBerapa = 0;
+        dikunciSampai = Date.now() + JEDA_MS;
+        pesan.textContent = 'PIN salah 5 kali. Tunggu 30 detik.';
+      } else {
+        pesan.textContent = 'PIN salah. Coba lagi.';
+      }
+    }
+  });
+
+  $('form-buat').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var a = $('pin-baru').value.trim();
+    var b = $('pin-ulang').value.trim();
+    var pesan = $('pesan-buat');
+    if (!/^\d{4}$/.test(a)) { pesan.textContent = 'PIN harus 4 angka.'; return; }
+    if (a !== b) { pesan.textContent = 'Kedua PIN tidak sama.'; $('pin-ulang').value = ''; $('pin-ulang').focus(); return; }
+    simpanPin(a);
+    setTerbuka(true);
+    keDasbor();
+  });
+
+  $('tombol-lupa').addEventListener('click', function () {
+    var x = 12 + Math.floor(Math.random() * 18);
+    var y = 6 + Math.floor(Math.random() * 4);
+    jawabanLupa = x * y;
+    tampilkanForm('form-lupa');
+    $('soal-lupa').textContent = 'Berapa ' + x + ' × ' + y + '?';
+  });
+  $('tombol-batal-lupa').addEventListener('click', function () { tampilkanForm('form-buka'); });
+  $('form-lupa').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (Number($('jawab-lupa').value.trim()) === jawabanLupa) {
+      tampilkanForm('form-buat');
+    } else {
+      $('pesan-lupa').textContent = 'Jawaban belum tepat.';
+      $('jawab-lupa').value = '';
+    }
+  });
+
+  $('tombol-kunci').addEventListener('click', function () { setTerbuka(false); keKunci(); });
+  $('tombol-ganti-pin').addEventListener('click', function () {
+    $('dasbor').hidden = true;
+    $('kunci').hidden = false;
+    tampilkanForm('form-buat');
+  });
+
+  var hapusSiap = false;
+  var timerHapus = null;
+  $('tombol-hapus').addEventListener('click', function () {
+    var b = $('tombol-hapus');
+    if (!hapusSiap) {
+      hapusSiap = true;
+      b.classList.add('yakin');
+      b.textContent = 'Yakin? Ketuk sekali lagi untuk menghapus';
+      timerHapus = setTimeout(function () {
+        hapusSiap = false;
+        b.classList.remove('yakin');
+        b.textContent = 'Hapus semua koin, badge, dan riwayat';
+      }, 5000);
+      return;
+    }
+    clearTimeout(timerHapus);
+    hapusSiap = false;
+    b.classList.remove('yakin');
+    b.textContent = 'Hapus semua koin, badge, dan riwayat';
+    Rewards.reset();
+    $('pesan-atur').textContent = 'Data permainan sudah dihapus.';
+  });
+
+  // ---------- Nama topik dari server (kalau ada) ----------
+  var namaTopik = {};
+  function namaDari(id) {
+    if (namaTopik[id]) return namaTopik[id];
+    var s = String(id).replace(/[_-]+/g, ' ');
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  if (window.fetch) {
+    fetch('/api/topics').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      var daftar = Array.isArray(d) ? d : (d && (d.topics || d.topik)) || [];
+      daftar.forEach(function (t) {
+        if (t && typeof t === 'object') {
+          var id = t.id || t.key || t.slug || t.name;
+          var nama = t.label || t.title || t.nama || t.name;
+          if (id && nama) namaTopik[String(id)] = String(nama);
+        }
+      });
+      if (!$('dasbor').hidden) gambar();
+    }).catch(function () { /* server belum jalan: pakai id topik */ });
+  }
+
+  // ---------- Dasbor ----------
+  var HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+  function persen(x) { return Math.round(x * 100) + '%'; }
+
+  function kunciHari(d) {
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+
+  function gambar() {
+    var s = Rewards.getState();
+    var jumlahBadge = s.daftarBadge.filter(function (b) { return b.didapat; }).length;
+
+    var kartu = [
+      ['Soal dijawab', s.totalJawab, ''],
+      ['Jawaban benar', s.totalJawab ? persen(s.totalBenar / s.totalJawab) : '–', s.totalBenar + ' benar'],
+      ['Koin', s.koin, ''],
+      ['Streak', s.streakAktif + ' hari', 'Terbaik ' + s.streak.terbaik + ' hari'],
+      ['Badge', jumlahBadge + '/' + s.daftarBadge.length, ''],
+      ['Mini-game', s.minigame.main + '×', 'Skor terbaik ' + s.minigame.skorTerbaik]
+    ];
+    $('ringkasan').innerHTML = kartu.map(function (k) {
+      return '<div class="angka"><span>' + k[0] + '</span><b>' + aman(k[1]) + '</b>' + (k[2] ? '<small>' + aman(k[2]) + '</small>' : '') + '</div>';
+    }).join('');
+
+    var terakhir = s.riwayat.length ? s.riwayat[s.riwayat.length - 1].w : null;
+    $('terakhir-main').textContent = terakhir
+      ? 'Terakhir menjawab soal: ' + new Date(terakhir).toLocaleString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+      : 'Belum ada soal yang dijawab di perangkat ini.';
+
+    var kuasai = s.ringkasanTopik.filter(function (t) { return t.status === 'dikuasai'; });
+    var salah = s.ringkasanTopik.filter(function (t) { return t.status === 'sering-salah'; });
+    $('dikuasai').innerHTML = kuasai.length
+      ? kuasai.map(function (t) { return '<span class="chip baik">' + aman(namaDari(t.topik)) + ' · ' + persen(t.akurasiTerbaru) + '</span>'; }).join('')
+      : '<p class="kosong">Belum ada. Topik dianggap dikuasai setelah minimal 5 soal dan 80% benar.</p>';
+    $('sering-salah').innerHTML = salah.length
+      ? salah.map(function (t) { return '<span class="chip perlu">' + aman(namaDari(t.topik)) + ' · ' + persen(t.akurasiTerbaru) + '</span>'; }).join('')
+      : '<p class="kosong">Tidak ada topik yang sering salah. 👍</p>';
+
+    var LABEL_STATUS = {
+      'dikuasai': '✓ Dikuasai', 'sering-salah': '! Sering salah',
+      'berlatih': 'Sedang berlatih', 'baru-mulai': 'Baru mulai'
+    };
+    $('tabel-topik').innerHTML = s.ringkasanTopik.length
+      ? s.ringkasanTopik.map(function (t) {
+        return '<tr><td>' + aman(namaDari(t.topik)) + '</td><td class="n">' + t.benar + '</td><td class="n">' + t.salah +
+          '</td><td class="n">' + persen(t.akurasi) + '</td><td class="n">' + persen(t.akurasiTerbaru) +
+          '</td><td><span class="status ' + t.status + '">' + LABEL_STATUS[t.status] + '</span></td></tr>';
+      }).join('')
+      : '<tr><td colspan="6" class="kosong">Belum ada data.</td></tr>';
+
+    gambarGrafik(s);
+
+    $('daftar-badge').innerHTML = s.daftarBadge.map(function (b) {
+      return '<div class="badge' + (b.didapat ? '' : ' terkunci') + '"><img src="' + Rewards.aset(b.didapat ? b.ikon : 'gembok.svg') + '" alt="">' +
+        '<b>' + aman(b.nama) + '</b><span>' + aman(b.deskripsi) + '</span>' +
+        (b.didapat ? '<span>' + new Date(b.tanggal).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) + '</span>' : '<span>Belum didapat</span>') +
+        '</div>';
+    }).join('');
+
+    var baru = s.riwayat.slice(-15).reverse();
+    $('tabel-riwayat').innerHTML = baru.length
+      ? baru.map(function (r) {
+        return '<tr><td>' + new Date(r.w).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) +
+          '</td><td>' + aman(namaDari(r.t)) + '</td><td>' + (r.b ? '✓ Benar' : '✗ Salah') + '</td></tr>';
+      }).join('')
+      : '<tr><td colspan="3" class="kosong">Belum ada data.</td></tr>';
+  }
+
+  function gambarGrafik(s) {
+    var hari = [];
+    var sekarang = new Date();
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(sekarang.getFullYear(), sekarang.getMonth(), sekarang.getDate() - i);
+      hari.push({ kunci: kunciHari(d), tanggal: d, benar: 0, salah: 0 });
+    }
+    var indeks = {};
+    hari.forEach(function (h, i) { indeks[h.kunci] = i; });
+    s.riwayat.forEach(function (r) {
+      var k = kunciHari(new Date(r.w));
+      if (indeks[k] === undefined) return;
+      if (r.b) hari[indeks[k]].benar += 1; else hari[indeks[k]].salah += 1;
+    });
+    var maks = Math.max(1, Math.max.apply(null, hari.map(function (h) { return h.benar + h.salah; })));
+    var TINGGI = 140; // piksel untuk batang tertinggi
+
+    $('grafik').innerHTML = hari.map(function (h, i) {
+      var total = h.benar + h.salah;
+      var tBenar = Math.round(h.benar / maks * TINGGI);
+      var tSalah = Math.round(h.salah / maks * TINGGI);
+      var tgl = h.tanggal.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' });
+      var label = tgl + ': ' + total + ' soal, ' + h.benar + ' benar, ' + h.salah + ' salah';
+      return '<div class="kolom" role="listitem" tabindex="0" aria-label="' + aman(label) + '">' +
+        '<div class="tip">' + aman(tgl) + '<br>Benar ' + h.benar + ' · Salah ' + h.salah + '</div>' +
+        '<div class="total">' + (total || '') + '</div>' +
+        '<div class="batang">' +
+        (h.salah ? '<div class="seg salah" style="height:' + Math.max(3, tSalah) + 'px"></div>' : '') +
+        (h.benar ? '<div class="seg benar" style="height:' + Math.max(3, tBenar) + 'px"></div>' : '') +
+        '</div></div>';
+    }).join('');
+    $('label-hari').innerHTML = hari.map(function (h, i) {
+      return '<span>' + (i === 6 ? 'Hari ini' : HARI[h.tanggal.getDay()]) + '</span>';
+    }).join('');
+  }
+
+  Rewards.subscribe(function () { if (!$('dasbor').hidden) gambar(); });
+
+  if (bacaPin() && terbuka()) keDasbor(); else keKunci();
+})();
+</script>
+</body>
+</html>

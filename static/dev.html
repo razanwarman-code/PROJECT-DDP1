@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Dev Orang 3 — Rewards, Mini-game, Suara</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f6fb; color: #1f2430; }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap; padding: 10px 16px; background: #fff; border-bottom: 1px solid #e3e6ee; }
+  header h1 { font-size: 1.05rem; margin: 0; }
+  .header-kanan { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  section { background: #fff; border: 1px solid #e3e6ee; border-radius: 14px; padding: 16px; }
+  h2 { margin: 0 0 10px; font-size: 1.05rem; }
+  .baris { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  button { font: inherit; min-height: 40px; padding: 6px 12px; border-radius: 10px; border: 1px solid #cfd5e3; background: #fff; cursor: pointer; }
+  button.utama { background: #2f6fde; border-color: #2f6fde; color: #fff; }
+  input, select { font: inherit; min-height: 40px; padding: 4px 8px; border-radius: 10px; border: 1px solid #cfd5e3; }
+  select { max-width: 100%; }
+  pre { margin: 0; max-height: 340px; overflow: auto; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; font-size: .8rem; }
+  .catatan { color: #5d6475; font-size: .9rem; margin: 6px 0 0; }
+  #soal-contoh { font-size: 1.4rem; font-weight: 800; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Halaman dev Orang 3</h1>
+  <div class="header-kanan">
+    <div data-rewards-widget></div>
+    <span data-sound-mute></span>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>1. Simulasi panggilan dari Orang 2</h2>
+    <div class="baris">
+      <label>Topik <input id="topik" value="pecahan" size="12"></label>
+      <button class="utama" id="b-benar">onAnswer(true)</button>
+      <button id="b-salah">onAnswer(false)</button>
+      <button id="b-lima">5× benar</button>
+    </div>
+    <div class="baris">
+      <label>Level <input id="level-id" value="pecahan-1" size="14"></label>
+      <button id="b-l1">onLevelComplete(1)</button>
+      <button id="b-l2">onLevelComplete(2)</button>
+      <button class="utama" id="b-l3">onLevelComplete(3)</button>
+      <label>totalLevel <input id="total-level" type="number" min="1" value="3" style="width:70px"></label>
+    </div>
+    <div class="baris">
+      <button id="b-mundur">Mundurkan tanggal 1 hari (tes streak)</button>
+      <button id="b-reset">Reset data</button>
+      <button id="b-panel">Buka panel badge</button>
+      <a href="parent.html" target="_blank">Buka parent.html ↗</a>
+    </div>
+    <p class="catatan">Tes streak: klik "onAnswer(true)", lalu "Mundurkan 1 hari", klik lagi, mundurkan lagi, klik lagi → badge "Rajin 3 Hari".</p>
+  </section>
+
+  <section>
+    <h2>2. Suara</h2>
+    <div class="baris">
+      <button id="s-benar">Sound.benar()</button>
+      <button id="s-salah">Sound.salah()</button>
+      <button id="s-koin">Sound.koin()</button>
+      <button id="s-badge">Sound.badge()</button>
+      <button id="s-menang">Sound.menang()</button>
+    </div>
+    <div class="baris">
+      <select id="pilih-soal">
+        <option>7 + 5 = ?</option>
+        <option>{1/2} + {1/4} = ?</option>
+        <option>12 : 3 = ?</option>
+        <option>8 × 6 = ?</option>
+        <option>Ani punya 15 permen, diberikan 7 ke adiknya. Sisa permen Ani ... buah</option>
+      </select>
+      <span id="soal-contoh"></span>
+      <span data-sound-read="#soal-contoh"></span>
+    </div>
+    <p class="catatan" id="teks-baca"></p>
+  </section>
+
+  <section>
+    <h2>3. Mini-game</h2>
+    <div class="baris">
+      <button class="utama" id="m-overlay">MiniGame.open() — layar penuh</button>
+      <button id="m-tanam">Tanam di bawah</button>
+    </div>
+    <div id="wadah-minigame"></div>
+    <p class="catatan">Kalau server Orang 1 belum jalan, mini-game otomatis memakai soal latihan bawaan.</p>
+  </section>
+
+  <section>
+    <h2>4. Rewards.getState()</h2>
+    <pre id="state"></pre>
+  </section>
+</main>
+
+<script src="sound.js"></script>
+<script src="rewards.js"></script>
+<script src="minigame.js"></script>
+<script>
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function topik() { return $('topik').value.trim() || 'penjumlahan'; }
+  function info() { return { levelId: $('level-id').value.trim() || undefined, totalLevel: Number($('total-level').value) || undefined }; }
+
+  $('b-benar').onclick = function () { console.log(Rewards.onAnswer(true, topik())); };
+  $('b-salah').onclick = function () { console.log(Rewards.onAnswer(false, topik())); };
+  $('b-lima').onclick = function () { for (var i = 0; i < 5; i++) Rewards.onAnswer(true, topik()); };
+  $('b-l1').onclick = function () { console.log(Rewards.onLevelComplete(1, info())); };
+  $('b-l2').onclick = function () { console.log(Rewards.onLevelComplete(2, info())); };
+  $('b-l3').onclick = function () { console.log(Rewards.onLevelComplete(3, info())); };
+  $('b-mundur').onclick = function () { Rewards._debug.mundurHari(1); };
+  $('b-reset').onclick = function () { Rewards.reset(); };
+  $('b-panel').onclick = function () { Rewards.bukaPanelBadge(); };
+
+  $('s-benar').onclick = function () { Sound.benar(); };
+  $('s-salah').onclick = function () { Sound.salah(); };
+  $('s-koin').onclick = function () { Sound.koin(); };
+  $('s-badge').onclick = function () { Sound.badge(); };
+  $('s-menang').onclick = function () { Sound.menang(); };
+
+  function perbaruiSoal() {
+    var t = $('pilih-soal').value;
+    $('soal-contoh').textContent = t;
+    $('soal-contoh').setAttribute('data-soal', t);
+    $('teks-baca').textContent = 'Akan dibaca: "' + Sound.ubahUntukDibaca(t) + '"' +
+      (Sound.bisaBacakan ? '' : ' (browser ini tidak mendukung speechSynthesis)');
+  }
+  $('pilih-soal').onchange = perbaruiSoal;
+  perbaruiSoal();
+
+  $('m-overlay').onclick = function () { MiniGame.open(); };
+  $('m-tanam').onclick = function () { MiniGame.mount('#wadah-minigame'); };
+
+  function tampilState() { $('state').textContent = JSON.stringify(Rewards.getState(), null, 2); }
+  Rewards.subscribe(tampilState);
+  tampilState();
+})();
+</script>
+</body>
+</html>
