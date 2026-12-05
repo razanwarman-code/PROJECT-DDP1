@@ -662,7 +662,6 @@ h1 { margin: 0 0 4px; font-size: 1.7rem; }
 body.has-nav { padding-left: 116px; }
 .card.plain.is-map { max-width: 560px; }
 .card.plain.is-materi { max-width: 640px; }
-.card.plain.is-akun { max-width: 560px; }
 
 /* sidebar */
 .app-nav {
@@ -737,9 +736,84 @@ body.has-nav { padding-left: 116px; }
 .m-tip { margin: 6px 0 0; background: #dcfce7; color: #14532d; border-radius: 12px; padding: 12px 16px; line-height: 1.5; }
 .materi-actions { margin-top: 22px; }
 
-/* akun */
-#akun { text-align: center; }
-.akun-card { background: #fff; border-radius: 20px; padding: 24px; box-shadow: 0 10px 30px rgba(0, 0, 0, .12); }
+/* ---------- Tampilan awal, login/daftar, akun ---------- */
+body.booting main.card { visibility: hidden; }   /* tunggu data akun dari server supaya layar tidak berkedip */
+.card.plain.is-welcome, .card.plain.is-auth { max-width: 440px; }
+.card.plain.is-akun { max-width: 480px; }
+#welcome, #auth, #akun { text-align: center; }
+.logo { display: block; width: min(340px, 82%); height: auto; margin: 4vh auto 18px; filter: drop-shadow(0 6px 0 rgba(0, 0, 0, .12)); }
+.welcome-text { margin: 4px 0 26px; font-size: 1.35rem; }
+.auth-stack { display: grid; justify-items: center; gap: 16px; }
+
+/* tombol bergambar yang lebar (biru = utama, putih = sekunder) */
+.primary.wide { width: min(100%, 300px); font-size: 1.35rem; }
+.primary.wide.white { background-image: url(assets/input_angka.png); color: var(--ink); text-shadow: none; --rot: 1.5deg; }
+.primary.wide.red { color: #b91c1c; }
+.primary.wide:focus-visible { outline: 3px solid var(--brand); outline-offset: 4px; }
+
+.akun-card, .auth-panel { background: #fff; border-radius: 20px; padding: 24px; box-shadow: 0 10px 30px rgba(0, 0, 0, .12); }
+.auth-panel { text-align: left; }
+.auth-panel .primary.wide { display: block; margin: 6px auto 0; }
+.akun-card .primary.wide { display: block; margin: 0 auto 14px; }
+.akun-welcome { margin: 0 0 8px; font-size: 1.4rem; font-weight: 400; color: var(--ink); text-align: center; }
+.akun-lead { margin: 0 0 16px; color: var(--muted); line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.guest-text { color: var(--ink); font-size: 1.15rem; margin: 6px 0 20px; }
+.akun-lead:empty, .akun-welcome:empty { display: none; }
+
+.text-link { background: none; border: 0; padding: 4px 6px; font: inherit; font-size: .95rem; color: #3b4fd8; cursor: pointer; text-decoration: underline; }
+.text-link.small { font-size: .8rem; }
+.text-link.muted { color: #9ca3af; display: block; margin: 6px auto 0; }
+.text-link:focus-visible, .af input:focus-visible, .eye:focus-visible, .danger-btn:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+#form-back { display: block; margin: 14px auto 0; text-decoration: none; }
+
+.af { margin-bottom: 14px; }
+.af label { display: block; font-size: .9rem; color: #374151; }
+.lbl-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.af > label { margin-bottom: 4px; }
+.af input {
+  width: 100%; padding: 11px 14px; font: inherit; font-size: 1.05rem; color: var(--ink);
+  border: 2.5px solid #666; border-radius: 14px; background: #fff;
+}
+.af input::placeholder { color: #9ca3af; }
+.af input:focus { border-color: var(--brand); }
+.af .code-input { letter-spacing: .45em; text-align: center; font-size: 1.4rem; }
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 48px; }
+.eye { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: 0; padding: 4px; cursor: pointer; line-height: 0; }
+.eye svg { width: 24px; height: 24px; fill: none; stroke: #4b5563; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.eye .slash { display: none; }
+.eye.on .slash { display: block; }
+.form-msg { min-height: 1.3em; margin: 0 0 8px; font-size: .9rem; text-align: center; color: #b91c1c; }
+.form-msg.info { color: #166534; }
+.form-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; margin-top: 14px; font-size: .9rem; color: var(--muted); }
+.form-links .text-link { font-size: .9rem; font-weight: 700; }
+
+.user-row { display: flex; align-items: center; gap: 16px; margin: 0 0 18px; text-align: left; }
+.avatar {
+  flex: none; width: 64px; height: 64px; border-radius: 50%; background: #e5e7eb; border: 3px solid #111;
+  display: flex; align-items: center; justify-content: center; font-size: 1.9rem; color: #374151; text-transform: uppercase;
+}
+.user-id { min-width: 0; display: grid; }
+.user-id b { font-weight: 400; font-size: 1.35rem; overflow-wrap: anywhere; }
+.user-id span { font-size: .95rem; color: var(--muted); overflow-wrap: anywhere; }
+.akun-info { margin: 0 0 12px; font-size: .95rem; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 16px; }
+.stat { background: #fffbd1; border: 2px solid #8a7d00; border-radius: 12px; padding: 8px 4px; }
+.stat b { display: block; font-size: 1.4rem; font-weight: 400; color: #5c5300; }
+.stat span { font-size: .75rem; color: #5c5300; }
+.history { text-align: left; margin: 0 0 18px; }
+.history h3 { margin: 0 0 6px; font-size: 1rem; font-weight: 400; color: #4b5563; text-align: center; }
+.history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.history li { display: flex; justify-content: space-between; gap: 10px; background: #f3f4f6; border-radius: 10px; padding: 8px 12px; font-size: .9rem; }
+.history li small { color: var(--muted); display: block; }
+.history li b { font-weight: 400; white-space: nowrap; }
+.danger-btn {
+  display: block; width: min(100%, 300px); margin: 0 auto; padding: 11px 16px; font: inherit; font-size: 1.25rem; color: #fff;
+  background: #dc2626; border: 3px solid #991b1b; border-radius: 14px; cursor: pointer;
+  box-shadow: 0 4px 0 #991b1b; transition: transform .2s var(--ease-pop), box-shadow .15s;
+}
+.danger-btn:hover { transform: translateY(-1px) rotate(-.6deg); }
+.danger-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #991b1b; }
 .pass-msg { margin: -8px 0 18px; font-size: 1.25rem; }
 
 /* HP: menu pindah ke bawah */

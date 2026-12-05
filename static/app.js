@@ -30,14 +30,14 @@ function rich(text) {
 const tabScroll = {};
 function restoreScroll(y) { requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" })); }
 
-const SCREENS = ["map", "home", "akun", "materi", "quiz", "result"];
+const SCREENS = ["welcome", "auth", "map", "home", "akun", "materi", "quiz", "result"];
 const NAV_SCREENS = ["map", "home", "akun"];
 
 function show(name) {
   for (const id of SCREENS) $(id).classList.toggle("hidden", id !== name);
   const card = document.querySelector("main.card");
   card.classList.toggle("plain", name !== "quiz"); // hanya layar soal yang memakai kartu putih
-  for (const k of ["map", "home", "akun", "materi"]) card.classList.toggle("is-" + k, name === k);
+  for (const k of ["map", "home", "akun", "materi", "welcome", "auth"]) card.classList.toggle("is-" + k, name === k);
   const withNav = NAV_SCREENS.includes(name);
   $("nav").classList.toggle("hidden", !withNav);
   document.body.classList.toggle("has-nav", withNav);
@@ -563,6 +563,8 @@ function showResult() {
   } else {
     msg.classList.add("hidden");
   }
+  Auth.record({ topic: S.topic.title, difficulty: S.node ? null : S.difficulty, correct: nOk, total,
+    mode: S.node ? (S.node.timed ? "review" : "map") : "practice" });   // riwayat per akun (diabaikan kalau belum login)
   show("result");
   window.scrollTo(0, 0);
   animateRing(nOk, nBad, nSkip, total);
@@ -834,16 +836,29 @@ const SECTIONS = [
 const PATH = SECTIONS.flatMap((s) => s.nodes); // urutan terbuka: dari atas ke bawah
 const NODE_DX = [0, -46, -76, -46, 0, 46, 76, 46]; // zig-zag (px)
 
-// Progres disimpan di browser (localStorage); kalau diblokir, hanya tersimpan selama halaman terbuka
+// Progres: kalau sudah login disimpan di server per akun (Auth.progress = salinan di memori).
+// Kalau belum login (tamu), disimpan di browser (localStorage); kalau diblokir, hanya selama halaman terbuka.
 let memProg = {};
 function loadProg() {
+  if (Auth.user) return Auth.progress;
   try { return JSON.parse(localStorage.getItem("mq_progress") || "{}"); } catch (e) { return memProg; }
 }
-function saveProg(p) {
+function saveProg(p) {   // hanya untuk tamu
   memProg = p;
   try { localStorage.setItem("mq_progress", JSON.stringify(p)); } catch (e) { /* abaikan */ }
 }
-function markDone(id) { const p = loadProg(); p[id] = true; saveProg(p); }
+function markDone(id) {
+  if (Auth.user) return Auth.markDone(id);
+  const p = loadProg(); p[id] = true; saveProg(p);
+}
+function resetProg() { if (Auth.user) Auth.resetProgress(); else saveProg({}); }
+// Dipakai saat login: ambil progres tamu di perangkat ini (untuk digabung ke akun), lalu kosongkan
+function takeGuestProgress() {
+  let g = {};
+  try { g = JSON.parse(localStorage.getItem("mq_progress") || "{}"); } catch (e) { g = memProg; }
+  saveProg({});
+  return Object.keys(g).filter((k) => g[k] === true);
+}
 
 // done = selesai, current = langkah berikutnya, locked = belum terbuka
 function nodeStates() {
@@ -1212,8 +1227,8 @@ $("materi-done").onclick = () => {
 
 // ---------- navigasi & akun ----------
 function renderAkun() {
-  const done = PATH.filter((n) => loadProg()[n.id]).length;
-  $("akun-info").textContent = `Progres Map Belajar: ${done} dari ${PATH.length} langkah selesai.`;
+  $("akun-info").textContent = `Progres Map Belajar: ${doneCount()} dari ${PATH.length} langkah selesai.`;
+  Auth.render();
 }
 const currentTab = () => NAV_SCREENS.find((k) => !$(k).classList.contains("hidden"));
 document.querySelectorAll(".nav-btn").forEach((b) => {
@@ -1232,9 +1247,32 @@ document.querySelectorAll(".nav-btn").forEach((b) => {
     }
   };
 });
-$("btn-reset").onclick = () => {
-  if (confirm("Hapus semua progres Map Belajar?")) { saveProg({}); renderAkun(); toast("Progres direset"); }
-};
+async function confirmReset() {
+  if (Auth.user) {
+    if (!confirm("Hapus semua progres dan riwayat latihan di akunmu? Akunnya tetap ada.")) return;
+    await Auth.resetData();
+    toast("Data dihapus");
+  } else {
+    if (!confirm("Hapus semua progres Map Belajar di perangkat ini?")) return;
+    resetProg();
+    toast("Progres dihapus");
+  }
+  renderAkun();
+}
+$("btn-reset").onclick = confirmReset;
+$("btn-reset-guest").onclick = confirmReset;
 
 window.addEventListener("resize", () => { if (!$("materi").classList.contains("hidden")) fitText($("materi-title")); });
 showMap();
+
+// Data akun datang dari server setelah halaman terbuka; tampilkan ulang layar yang sedang aktif
+Auth.onChange = () => {
+  if (!$("map").classList.contains("hidden")) { mapScrollY = null; showMap(); }
+  if (!$("akun").classList.contains("hidden")) renderAkun();
+};
+// Layar pertama: sudah login / pernah pilih Guest -> Map Belajar; selain itu tampilan awal
+Auth.init().then(() => {
+  if (Auth.user || Auth.isGuest()) showMap(); else show("welcome");
+  document.body.classList.remove("booting");
+});
+setTimeout(() => document.body.classList.remove("booting"), 3000);   // jaga-jaga kalau server lambat

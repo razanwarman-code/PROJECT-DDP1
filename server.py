@@ -10,6 +10,20 @@ API:
     POST /api/check   {"id": "...", "answer": "1/2"}   (pilihan ganda: answer = nomor opsi)
     POST /api/reveal  {"id": "..."}   waktu habis: kirim kunci jawaban, soal ditutup
 
+Akun (lihat auth.py), semua POST berbody JSON:
+    GET  /api/me                                        -> {"user": null} atau data akun + progres + statistik
+    POST /api/auth/register {name, email, password}     -> kirim kode verifikasi ke email
+    POST /api/auth/verify   {email, code}               -> verifikasi + login
+    POST /api/auth/resend   {email}                     -> kirim ulang kode verifikasi
+    POST /api/auth/login    {email, password}
+    POST /api/auth/logout
+    POST /api/auth/forgot   {email}                     -> kirim kode reset password
+    POST /api/auth/reset    {email, code, password}
+    POST /api/progress      {done: ["id", ...]}         -> simpan langkah Map Belajar yang selesai
+    POST /api/progress/reset
+    POST /api/history       {topic, difficulty, mode, correct, total}
+    POST /api/data/reset                                -> hapus progres + riwayat akun ("Hapus data")
+
 Kunci jawaban disimpan di server (memori), tidak pernah dikirim ke browser
 sebelum siswa menjawab.
 """
@@ -21,13 +35,18 @@ import secrets
 import threading
 from collections import OrderedDict
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlparse
 
+import auth
 import generator
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 STORE = OrderedDict()  # id soal -> soal lengkap (dengan kunci jawaban)
 LOCK = threading.Lock()
+COOKIE = "mq_session"
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "") == "1"   # set 1 kalau situs dilayani lewat HTTPS
+ACCOUNT_POSTS = ("/api/auth/", "/api/progress", "/api/history", "/api/data/")
 MAX_STORE = 10000  # sesi 100 soal memakai 100 slot, jadi cukup untuk ~100 sesi sekaligus
 
 
@@ -44,19 +63,98 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
 
-    def _json(self, data, status=200):
+    def _json(self, data, status=200, cookie=None):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(body)
+
+    # ---- akun ----
+    def _token(self):
+        try:
+            morsel = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
+        except Exception:
+            return None
+        return morsel.value if morsel else None
+
+    @staticmethod
+    def _session_cookie(token, max_age=auth.SESSION_TTL):
+        c = f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+        return c + "; Secure" if COOKIE_SECURE else c
+
+    def _login_reply(self, token):
+        user = auth.user_from_token(token)
+        return self._json(auth.me_payload(user), cookie=self._session_cookie(token))
+
+    def _same_origin(self):
+        origin = self.headers.get("Origin")
+        return not origin or urlparse(origin).netloc == self.headers.get("Host")
+
+    def _account_post(self, path):
+        if not self._same_origin() or "application/json" not in self.headers.get("Content-Type", ""):
+            return self._json({"error": "Permintaan ditolak."}, 403)
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 <= length <= 20_000:
+                raise ValueError
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, TypeError):
+            return self._json({"error": "Permintaan tidak valid"}, 400)
+        ip = self.client_address[0]
+        try:
+            if path == "/api/auth/register":
+                r = auth.register(body.get("name"), body.get("email"), body.get("password"))
+                if "token" in r:   # verifikasi email dimatikan: langsung login
+                    return self._login_reply(r["token"])
+                return self._json(r)
+            if path == "/api/auth/verify":
+                return self._login_reply(auth.verify_email(body.get("email"), body.get("code")))
+            if path == "/api/auth/resend":
+                return self._json(auth.resend_code(body.get("email"), "verify"))
+            if path == "/api/auth/login":
+                return self._login_reply(auth.login(body.get("email"), body.get("password"), ip))
+            if path == "/api/auth/forgot":
+                return self._json(auth.forgot_password(body.get("email"), ip))
+            if path == "/api/auth/reset":
+                return self._login_reply(auth.reset_password(body.get("email"), body.get("code"), body.get("password")))
+            if path == "/api/auth/logout":
+                auth.end_session(self._token())
+                return self._json({"ok": True}, cookie=self._session_cookie("", 0))
+
+            user = auth.user_from_token(self._token())   # sisanya wajib login
+            if not user:
+                return self._json({"error": "Silakan login dulu."}, 401)
+            if path == "/api/progress":
+                return self._json({"progress": auth.add_progress(user["id"], body.get("done"))})
+            if path == "/api/progress/reset":
+                auth.reset_progress(user["id"])
+                return self._json({"progress": []})
+            if path == "/api/data/reset":
+                auth.reset_data(user["id"])
+                return self._json(auth.me_payload(user))
+            if path == "/api/history":
+                auth.add_history(user["id"], body.get("topic"), body.get("difficulty"), body.get("mode"),
+                                 body.get("correct"), body.get("total"))
+                return self._json({"ok": True})
+        except auth.AuthError as e:
+            return self._json({"error": e.message, **e.extra}, e.status)
+        return self._json({"error": "Tidak ditemukan"}, 404)
 
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == "/api/topics":
             return self._json({"topics": generator.list_topics()})
+
+        if url.path == "/api/me":
+            user = auth.user_from_token(self._token())
+            return self._json(auth.me_payload(user) if user else {"user": None, "email_verify": auth.verify_required()})
 
         if url.path == "/api/questions":
             params = parse_qs(url.query)
@@ -80,6 +178,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path.startswith(ACCOUNT_POSTS):
+            return self._account_post(path)
         if path not in ("/api/check", "/api/reveal"):
             return self._json({"error": "Tidak ditemukan"}, 404)
         try:
@@ -124,6 +224,11 @@ def main():
     port = int(os.environ.get("PORT", "8000"))
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"Server jalan di http://{host}:{port}  (Ctrl+C untuk berhenti)")
+    if auth.smtp_configured():
+        print(f"Email: SMTP aktif ({os.environ['SMTP_HOST']}) - kode verifikasi dikirim ke email asli.")
+    else:
+        mode = "wajib" if auth.verify_required() else "TIDAK diwajibkan (daftar langsung jadi)"
+        print(f"Email: SMTP belum disetel. Verifikasi email {mode}. Lihat README untuk mengaktifkan email asli.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -7,13 +7,15 @@ Frontend HTML/CSS/JS, backend Python (pustaka standar, tanpa install).
 ## Menjalankan
 
     python3 server.py          # lalu buka http://127.0.0.1:8000
-    python3 -m unittest -v     # menjalankan test
+    python3 -m unittest -v     # menjalankan test (termasuk test_auth.py)
 
 ## Struktur
 
     generator.py    pembuat soal + pengecek jawaban (inti)
     server.py       server web + API
-    static/         index.html, style.css, app.js
+    auth.py         akun: database SQLite, hash password, sesi, kirim email verifikasi
+    static/         index.html, style.css, app.js, auth.js (UI login/daftar)
+    data/app.db     database akun (dibuat otomatis, tidak ikut git)
     static/assets/  gambar pita & tombol layar hasil
     static/fonts/   BryndanWriteBook.ttf (font tulisan tangan; cek lisensi sebelum dipakai publik)
     test_generator.py
@@ -71,3 +73,39 @@ Halaman utama sekarang **Map Belajar** (jalur seperti Duolingo): Materi → Lati
 - Menambah langkah/materi: edit `SECTIONS` dan `MATERI` di `static/app.js`. Latihan per langkah ada di `generator.py` (topik tersembunyi seperti `bb-tambah`, `pc-cerita`, `pl-dua`, `pt-balik`, `ps-diskon`, `kl-segitiga`, `st-median`; tidak muncul di Practice).
 - Tiap bagian ditutup **Review** (diberi nama topiknya; soal campuran satu topik, timer 20 detik per soal, 30 detik untuk soal cerita panjang; lulus kalau benar minimal 7 dari 10).
 - Menu topik lama sekarang bernama **Practice Mode** (sidebar kiri; di HP menu ada di bawah).
+
+
+## Akun (login / sign up dengan email)
+
+Layar yang ada (`static/index.html`, logikanya di `static/auth.js`):
+- **Tampilan awal** (logo `static/assets/logo.png`): tombol *Masuk* dan *Masuk sebagai Guest*. Muncul kalau belum login dan belum memilih Guest; pilihan Guest diingat di perangkat. *Log Out* membawa kembali ke sini.
+- **Masuk / Daftar**: form di layar sendiri (Daftar lewat link "Daftar sekarang"; Lupa password di sebelah label password).
+- **Akun Saya**: Guest melihat ajakan login; yang sudah login melihat nama, email, statistik, *Log Out*, dan *Hapus data* (menghapus progres + riwayat latihan; akunnya tetap ada).
+
+Ringkasnya: Setelah login, progres Map Belajar
+dan riwayat latihan (sesi, soal benar, akurasi, 5 latihan terakhir) disimpan **di server per akun**, jadi ikut
+ke perangkat mana pun. Progres yang sudah dibuat sebagai tamu otomatis digabung ke akun saat login pertama.
+
+Alur: Sign Up (nama, email, password min. 8) -> kode 6 angka dikirim ke email -> masukkan kode -> otomatis login.
+Ada juga **Lupa password** (kode reset lewat email) dan **Log Out**.
+
+### Mengaktifkan email asli (SMTP)
+
+1. Salin `.env.example` menjadi `.env`, isi `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`.
+   Untuk Gmail: aktifkan verifikasi 2 langkah, buat *App password*, pakai itu sebagai `SMTP_PASSWORD`
+   (bukan password Gmail biasa). Layanan lain (Brevo, Mailgun, SendGrid, Zoho) juga bisa lewat SMTP.
+2. Jalankan `python3 server.py`. Baris "Email: SMTP aktif" muncul di terminal kalau terbaca.
+3. Tanpa `.env` (SMTP belum disetel) Sign Up **langsung jadi tanpa kode email**. Kalau kamu ingin tetap memakai kode
+   tanpa SMTP, set `EMAIL_VERIFY=on`: kode dicetak di terminal server (mode dev).
+4. `EMAIL_VERIFY=off` mematikan verifikasi walaupun SMTP sudah disetel; `on` mewajibkannya. Bawaannya `auto`.
+   Tanpa verifikasi, siapa pun bisa mendaftar dengan email orang lain, dan "Lupa password" disembunyikan.
+
+Catatan: Gmail membatasi ~500 email/hari dan cocok untuk tugas/demo. Untuk dipakai banyak orang,
+pakai layanan email transaksional dan alamat pengirim dari domain sendiri.
+
+### Keamanan yang sudah ada
+
+Password di-hash (scrypt + salt), tidak pernah disimpan polos. Sesi = cookie acak `HttpOnly` + `SameSite=Lax`
+(30 hari, disimpan sebagai hash). Kode verifikasi berlaku 15 menit, maksimal 5 kali salah, kirim ulang tiap 60 detik.
+Login dibatasi 8 percobaan gagal per 15 menit. Pesan error login sama untuk email salah/password salah.
+Reset password mengeluarkan semua sesi lama. Kalau dipasang online, wajib HTTPS dan set `COOKIE_SECURE=1`.
