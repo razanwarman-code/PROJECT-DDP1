@@ -3,10 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Latihan Matematika</title>
-  <link rel="stylesheet" href="style.css?v=28">
+  <title>Hitungo</title>
+  <!-- Ikon tab browser: taruh gambar PNG persegi (disarankan 512x512) bernama favicon.png di folder static/ -->
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="style.css?v=38">
 </head>
-<body>
+<body class="booting">
   <main class="card plain is-map">
 
     <!-- Map Belajar (halaman utama) -->
@@ -81,36 +83,76 @@
       </div>
     </section>
 
+    <!-- Tampilan awal (belum login & belum pilih Guest) -->
+    <section id="welcome" class="screen hidden">
+      <img class="logo" src="assets/logo.png" alt="HiTUnGO" width="388" height="157">
+      <p class="welcome-text">Selamat datang kembali!</p>
+      <div class="auth-stack">
+        <button id="w-login" class="primary wide" type="button">Masuk</button>
+        <button id="w-guest" class="primary wide white" type="button">Masuk sebagai Guest</button>
+      </div>
+    </section>
+
+    <!-- Login / daftar / verifikasi / lupa & reset password -->
+    <section id="auth" class="screen hidden">
+      <img class="logo" src="assets/logo.png" alt="HiTUnGO" width="388" height="157">
+      <form id="akun-form" class="auth-panel" novalidate autocomplete="on">
+        <h2 id="form-title" class="akun-welcome"></h2>
+        <p id="form-lead" class="akun-lead"></p>
+        <div class="af" data-f="name"><label for="f-name">Nama</label><input id="f-name" type="text" maxlength="40" autocomplete="name" placeholder="Nama panggilanmu"></div>
+        <div class="af" data-f="email"><label for="f-email">Email</label><input id="f-email" type="email" maxlength="254" autocomplete="email" inputmode="email" placeholder="Email kamu"></div>
+        <div class="af" data-f="code"><label for="f-code">Kode dari email</label><input id="f-code" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6 angka" class="code-input"></div>
+        <div class="af" data-f="password">
+          <div class="lbl-row"><label for="f-password" id="l-password">Password</label><button id="forgot-link" class="text-link small" type="button">Lupa password?</button></div>
+          <div class="pw-wrap"><input id="f-password" type="password" maxlength="128" autocomplete="current-password" placeholder="Password">
+            <button id="pw-toggle" class="eye" type="button" aria-label="Tampilkan password">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg>
+            </button></div>
+        </div>
+        <p id="form-msg" class="form-msg" role="alert"></p>
+        <button id="form-submit" class="primary wide" type="submit"></button>
+        <div id="g-wrap" class="g-wrap hidden"><div class="or-line"><span>atau</span></div><div id="g-btn" class="g-btn"></div></div>
+        <div id="form-links" class="form-links"></div>
+      </form>
+      <button id="form-back" class="text-link back" type="button">← Kembali</button>
+    </section>
+
     <!-- Akun -->
     <section id="akun" class="screen hidden">
       <h1>Akun Saya</h1>
       <div class="akun-card">
-        <p id="akun-info"></p>
-        <button id="btn-reset" class="pill pill-wrong" type="button">Reset progres belajar</button>
+
+        <!-- Guest -->
+        <div id="akun-guest">
+          <p class="akun-lead guest-text">Anda masuk sebagai Guest,<br>login untuk menyimpan progres!</p>
+          <button id="btn-login" class="primary wide" type="button">Masuk</button>
+          <button id="btn-reset-guest" class="text-link small muted" type="button">Hapus progres di perangkat ini</button>
+        </div>
+
+        <!-- Sudah login -->
+        <div id="akun-user" class="hidden">
+          <div class="user-row">
+            <div class="avatar" aria-hidden="true"><span id="user-initial">?</span></div>
+            <div class="user-id"><b id="user-name"></b><span id="user-email"></span></div>
+          </div>
+          <p id="akun-info" class="akun-info"></p>
+          <div id="user-stats" class="stats"></div>
+          <div id="user-history" class="history"></div>
+          <button id="btn-logout" class="primary wide white red" type="button">Log Out</button>
+          <button id="btn-reset" class="danger-btn" type="button">Hapus data</button>
+        </div>
+
       </div>
     </section>
 
     <!-- Materi -->
     <section id="materi" class="screen hidden">
-      <div class="quiz-head materi-head">
-        <button id="materi-back" class="img-btn back-btn" type="button" aria-label="Kembali ke map"><img src="assets/btn_back.png" alt="" width="68" height="72"></button>
-      </div>
-      <div class="board">
-        <img src="assets/papan_soal.png" alt="" width="757" height="159">
-        <div id="materi-title" class="prompt"></div>
-      </div>
       <article id="materi-body" class="materi-card"></article>
       <div class="actions materi-actions"><button id="materi-done" class="primary" type="button">Selesai</button></div>
     </section>
 
     <!-- Layar 2: mengerjakan soal -->
     <section id="quiz" class="screen hidden">
-      <header class="quiz-head">
-        <button id="btn-back" class="img-btn back-btn" type="button" aria-label="Kembali ke menu"><img src="assets/btn_back.png" alt="" width="68" height="72"></button>
-        <span id="topic-title" class="topic-name"></span>
-        <span id="progress-text" class="progress-text"></span>
-      </header>
-      <div class="bar"><div id="bar-fill"></div></div>
       <div id="hearts" class="hearts hidden" role="img" aria-label="Nyawa"></div>
 
       <div id="timer" class="timer" role="timer" aria-label="Sisa waktu">
@@ -178,6 +220,25 @@
     </section>
 
   </main>
+  <!-- Header layar materi & latihan: menempel di atas layar, terpisah dari kartu -->
+  <header id="materi-bar" class="topbar hidden">
+    <div class="tb-in">
+      <button id="materi-back" class="img-btn back-btn" type="button" aria-label="Kembali ke map"><img src="assets/btn_back.png" alt="" width="68" height="72"></button>
+      <div class="tb-title"><span id="materi-title" class="tb-name"></span></div>
+    </div>
+  </header>
+  <header id="quiz-bar" class="topbar hidden">
+    <div class="tb-in">
+      <button id="btn-back" class="img-btn back-btn" type="button" aria-label="Kembali"><img src="assets/btn_back.png" alt="" width="68" height="72"></button>
+      <div class="tb-title">
+        <small id="topic-kind" class="tb-kind">Latihan</small>
+        <span id="topic-title" class="tb-name"></span>
+        <img id="topic-diff" class="tb-diff hidden" src="assets/diff_normal.png" alt="" width="147" height="57">
+      </div>
+      <span id="progress-text" class="tb-progress" aria-label="Nomor soal"></span>
+    </div>
+    <div class="tb-bar"><div id="bar-fill"></div></div>
+  </header>
   <nav id="nav" class="app-nav hidden" aria-label="Menu utama">
     <button class="nav-btn" type="button" data-go="map">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a8 8 0 0 0-8 8c0 6 8 17 8 17s8-11 8-17a8 8 0 0 0-8-8z"/><circle cx="16" cy="11" r="3"/></svg>
@@ -190,6 +251,7 @@
       <span>Akun Saya</span></button>
   </nav>
   <div id="toast" class="toast hidden" role="status"></div>
-  <script src="app.js?v=28"></script>
+  <script src="auth.js?v=3"></script>
+  <script src="app.js?v=35"></script>
 </body>
 </html>

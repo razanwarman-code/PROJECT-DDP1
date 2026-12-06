@@ -30,14 +30,21 @@ function rich(text) {
 const tabScroll = {};
 function restoreScroll(y) { requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" })); }
 
-const SCREENS = ["map", "home", "akun", "materi", "quiz", "result"];
+const SCREENS = ["welcome", "auth", "map", "home", "akun", "materi", "quiz", "result"];
 const NAV_SCREENS = ["map", "home", "akun"];
 
 function show(name) {
   for (const id of SCREENS) $(id).classList.toggle("hidden", id !== name);
   const card = document.querySelector("main.card");
   card.classList.toggle("plain", name !== "quiz"); // hanya layar soal yang memakai kartu putih
-  for (const k of ["map", "home", "akun", "materi"]) card.classList.toggle("is-" + k, name === k);
+  for (const k of ["map", "home", "akun", "materi", "welcome", "auth"]) card.classList.toggle("is-" + k, name === k);
+  // header materi / latihan: bar tetap di atas layar (di luar kartu)
+  const bar = name === "materi" ? "materi" : name === "quiz" ? "quiz" : null;
+  $("materi-bar").classList.toggle("hidden", bar !== "materi");
+  $("quiz-bar").classList.toggle("hidden", bar !== "quiz");
+  document.body.classList.toggle("has-topbar", !!bar);
+  document.body.classList.toggle("bar-materi", bar === "materi");
+  document.body.classList.toggle("bar-quiz", bar === "quiz");
   const withNav = NAV_SCREENS.includes(name);
   $("nav").classList.toggle("hidden", !withNav);
   document.body.classList.toggle("has-nav", withNav);
@@ -80,8 +87,8 @@ async function loadTopics() {
       b.setAttribute("aria-pressed", "false");
       const ico = TOPIC_ICONS[t.id];
       b.innerHTML =
-        `<img class="t-plank" src="assets/papan.png" alt="" width="1003" height="200">` +
-        `<img class="t-plank-hover" src="assets/papan_hover.png" alt="" width="1019" height="216">` +
+        `<picture><source media="(max-width: 560px)" srcset="assets/papan_mobile.png"><img class="t-plank" src="assets/papan.png" alt="" width="1003" height="200"></picture>` +
+        `<picture><source media="(max-width: 560px)" srcset="assets/papan_mobile_hover.png?v=2"><img class="t-plank-hover" src="assets/papan_hover.png" alt="" width="1019" height="216"></picture>` +
         `<span class="t-text"><span class="t-title">${esc(t.title)}</span><span class="t-desc">${esc(t.desc)}</span></span>` +
         (ico ? `<img class="t-ico" src="assets/${ico.file}" alt="" style="--iw:${ico.w}" width="${ico.w}">` : "");
       b.onclick = () => selectTopic(t, b);
@@ -174,8 +181,18 @@ async function startTopic(topic, opts = {}) {
     S.run++;
     updateStreak(false);
     renderHearts();
-    $("topic-title").textContent = o.difficulty ? `${topic.title} · ${DIFF_LABEL[o.difficulty]}` : topic.title;
+    const name = o.name || topic.title;   // nama yang tampil di header (title asli tetap dipakai untuk riwayat)
+    $("topic-kind").textContent = o.node && o.node.timed ? "Review" : "Latihan";
+    $("topic-title").textContent = name;
+    // Practice Mode: tingkat kesulitan ditampilkan sebagai tombol bergambar (Easy / Normal / Hard) di header
+    const dImg = $("topic-diff");
+    if (o.difficulty) {
+      dImg.src = `assets/diff_${o.difficulty}.png`;
+      dImg.alt = `Tingkat kesulitan: ${DIFF_LABEL[o.difficulty]}`;
+    }
+    dImg.classList.toggle("hidden", !o.difficulty);
     show("quiz");
+    fitOneLine($("topic-title"));
     renderQuestion();
   } catch (e) {
     alert(e.message);
@@ -352,7 +369,7 @@ function renderQuestion() {
   setTheme("");
   hideFeedback();
 
-  $("progress-text").textContent = `Soal ${S.i + 1} dari ${S.qs.length}`;
+  $("progress-text").textContent = `${S.i + 1}/${S.qs.length}`;
   $("bar-fill").style.width = `${(S.i / S.qs.length) * 100}%`;
   $("prompt").innerHTML = `<span class="prompt-in">${rich(q.prompt)}</span>`;
   $("btn-check").classList.remove("hidden");
@@ -433,6 +450,17 @@ function fitText(box) {
     box.style.fontSize = size + "px";
   }
 }
+// Judul di header: satu baris; kecilkan huruf kalau terlalu panjang (mis. "Jajar Genjang & Trapesium")
+function fitOneLine(el, max = 26, min = 14) {
+  if (!el || !el.clientWidth) return;
+  let size = max;
+  el.style.fontSize = size + "px";
+  while (size > min && el.scrollWidth > el.clientWidth) { size -= 1; el.style.fontSize = size + "px"; }
+}
+window.addEventListener("resize", () => {
+  if (!$("quiz-bar").classList.contains("hidden")) fitOneLine($("topic-title"));
+  if (!$("materi-bar").classList.contains("hidden")) fitOneLine($("materi-title"));
+});
 window.addEventListener("resize", fitPrompt);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitPrompt);
 
@@ -563,6 +591,8 @@ function showResult() {
   } else {
     msg.classList.add("hidden");
   }
+  Auth.record({ topic: S.topic.title, difficulty: S.node ? null : S.difficulty, correct: nOk, total,
+    mode: S.node ? (S.node.timed ? "review" : "map") : "practice" });   // riwayat per akun (diabaikan kalau belum login)
   show("result");
   window.scrollTo(0, 0);
   animateRing(nOk, nBad, nSkip, total);
@@ -717,9 +747,11 @@ loadTopics();
 (function () {
   const SEL = ".link, .img-btn, .nav-btn, .primary, .topic, .option, .pill, .r-toggle, .r-card, .rb";
   const PERIOD = 2000, EASE_MS = 250;
-  const canHover = matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!canHover || reduce) return;
+  // Dicek setiap kali kursor masuk (bukan sekali saat halaman dimuat), supaya tetap benar kalau kemampuan hover berubah
+  // di tengah jalan, mis. DevTools mode mobile lalu kembali ke desktop, atau mouse dicolok/dilepas.
+  const mqHover = matchMedia("(hover: hover) and (pointer: fine)");
+  const mqReduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const swayOn = () => mqHover.matches && !mqReduce.matches;
 
   const active = new Map(); // elemen -> {amp, target, max, t0, last}
   let raf = null;
@@ -756,6 +788,7 @@ loadTopics();
   }
 
   document.addEventListener("mouseover", (e) => {
+    if (!swayOn()) return;
     const el = e.target.closest(SEL);
     if (el && !el.contains(e.relatedTarget)) start(el);
   });
@@ -834,16 +867,29 @@ const SECTIONS = [
 const PATH = SECTIONS.flatMap((s) => s.nodes); // urutan terbuka: dari atas ke bawah
 const NODE_DX = [0, -46, -76, -46, 0, 46, 76, 46]; // zig-zag (px)
 
-// Progres disimpan di browser (localStorage); kalau diblokir, hanya tersimpan selama halaman terbuka
+// Progres: kalau sudah login disimpan di server per akun (Auth.progress = salinan di memori).
+// Kalau belum login (tamu), disimpan di browser (localStorage); kalau diblokir, hanya selama halaman terbuka.
 let memProg = {};
 function loadProg() {
+  if (Auth.user) return Auth.progress;
   try { return JSON.parse(localStorage.getItem("mq_progress") || "{}"); } catch (e) { return memProg; }
 }
-function saveProg(p) {
+function saveProg(p) {   // hanya untuk tamu
   memProg = p;
   try { localStorage.setItem("mq_progress", JSON.stringify(p)); } catch (e) { /* abaikan */ }
 }
-function markDone(id) { const p = loadProg(); p[id] = true; saveProg(p); }
+function markDone(id) {
+  if (Auth.user) return Auth.markDone(id);
+  const p = loadProg(); p[id] = true; saveProg(p);
+}
+function resetProg() { if (Auth.user) Auth.resetProgress(); else saveProg({}); }
+// Dipakai saat login: ambil progres tamu di perangkat ini (untuk digabung ke akun), lalu kosongkan
+function takeGuestProgress() {
+  let g = {};
+  try { g = JSON.parse(localStorage.getItem("mq_progress") || "{}"); } catch (e) { g = memProg; }
+  saveProg({});
+  return Object.keys(g).filter((k) => g[k] === true);
+}
 
 // done = selesai, current = langkah berikutnya, locked = belum terbuka
 function nodeStates() {
@@ -888,8 +934,8 @@ function renderMap() {
         if (n.type === "materi") showMateri(n);
         else if (n.timed) {
           toast("⏱️ Review! 20 detik per soal");
-          startTopic({ id: n.topic, title: `Review: ${sec.title}` }, { origin: "map", node: n });
-        } else startTopic({ id: n.topic, title: `Latihan ${n.label}` }, { origin: "map", node: n });
+          startTopic({ id: n.topic, title: `Review: ${sec.title}` }, { origin: "map", node: n, name: sec.title });
+        } else startTopic({ id: n.topic, title: `Latihan ${n.label}` }, { origin: "map", node: n, name: n.label });
       };
       nodes.appendChild(w);
     });
@@ -1190,7 +1236,7 @@ MATERI.bagi.sections.push({ h: "Mencari bilangan yang hilang", p: "? ÷ b = c be
 function showMateri(node) {
   const m = MATERI[node.materi];
   S.materiNode = node;
-  $("materi-title").innerHTML = `<span class="prompt-in">${esc(m.title)}</span>`;
+  $("materi-title").textContent = m.title.replace(/^Materi:\s*/, "");   // header cukup nama materinya
   $("materi-body").innerHTML =
     m.sections.map((s) =>
       `<section class="m-sec"><h3>${esc(s.h)}</h3>` + (s.p ? `<p>${rich(s.p)}</p>` : "") +
@@ -1199,7 +1245,7 @@ function showMateri(node) {
   $("materi-done").textContent = loadProg()[node.id] ? "Kembali" : "Selesai";
   show("materi");
   window.scrollTo(0, 0);
-  fitText($("materi-title"));
+  fitOneLine($("materi-title"));
 }
 
 $("materi-back").onclick = showMap;
@@ -1212,8 +1258,8 @@ $("materi-done").onclick = () => {
 
 // ---------- navigasi & akun ----------
 function renderAkun() {
-  const done = PATH.filter((n) => loadProg()[n.id]).length;
-  $("akun-info").textContent = `Progres Map Belajar: ${done} dari ${PATH.length} langkah selesai.`;
+  $("akun-info").textContent = `Progres Map Belajar: ${doneCount()} dari ${PATH.length} langkah selesai.`;
+  Auth.render();
 }
 const currentTab = () => NAV_SCREENS.find((k) => !$(k).classList.contains("hidden"));
 document.querySelectorAll(".nav-btn").forEach((b) => {
@@ -1232,9 +1278,31 @@ document.querySelectorAll(".nav-btn").forEach((b) => {
     }
   };
 });
-$("btn-reset").onclick = () => {
-  if (confirm("Hapus semua progres Map Belajar?")) { saveProg({}); renderAkun(); toast("Progres direset"); }
-};
+async function confirmReset() {
+  if (Auth.user) {
+    if (!confirm("Hapus semua progres dan riwayat latihan di akunmu? Akunnya tetap ada.")) return;
+    await Auth.resetData();
+    toast("Data dihapus");
+  } else {
+    if (!confirm("Hapus semua progres Map Belajar di perangkat ini?")) return;
+    resetProg();
+    toast("Progres dihapus");
+  }
+  renderAkun();
+}
+$("btn-reset").onclick = confirmReset;
+$("btn-reset-guest").onclick = confirmReset;
 
-window.addEventListener("resize", () => { if (!$("materi").classList.contains("hidden")) fitText($("materi-title")); });
 showMap();
+
+// Data akun datang dari server setelah halaman terbuka; tampilkan ulang layar yang sedang aktif
+Auth.onChange = () => {
+  if (!$("map").classList.contains("hidden")) { mapScrollY = null; showMap(); }
+  if (!$("akun").classList.contains("hidden")) renderAkun();
+};
+// Layar pertama: sudah login / pernah pilih Guest -> Map Belajar; selain itu tampilan awal
+Auth.init().then(() => {
+  if (Auth.user || Auth.isGuest()) showMap(); else show("welcome");
+  document.body.classList.remove("booting");
+});
+setTimeout(() => document.body.classList.remove("booting"), 3000);   // jaga-jaga kalau server lambat

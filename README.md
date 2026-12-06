@@ -1,19 +1,39 @@
-# Latihan Matematika
+# Hitungo
 
 Web latihan soal: pilih topik, jumlah soal (1-100), dan tingkat kesulitan (Easy / Normal / Hard),
 lalu tekan Mulai. Layar hijau kalau benar dan merah kalau salah.
 Frontend HTML/CSS/JS, backend Python (pustaka standar, tanpa install).
 
-## Menjalankan
+## Cara menjalankan
 
-    python3 server.py          # lalu buka http://127.0.0.1:8000
-    python3 -m unittest -v     # menjalankan test
+1. Pasang **Python 3** (python.org). Tidak perlu `pip install` apa pun, semuanya pustaka bawaan.
+2. Ekstrak zip ke satu folder, lalu buka terminal di folder itu (di VS Code: *File > Open Folder*, lalu *Terminal > New Terminal*).
+3. Jalankan servernya:
+
+       python3 server.py        # alternatif: python server.py  atau  py server.py
+
+   Output terminal akan menjadi `Server jalan di http://localhost:8000`.
+4. Buka **http://localhost:8000** di browser.
+5. Berhenti dengan **Ctrl+C** di terminal.
+
+Catatan:
+- Akun, progres, dan riwayat disimpan di `data/app.db` **di komputer masing-masing** (dibuat otomatis saat pertama jalan),
+  jadi tidak ikut terbawa antar komputer.
+- Daftar dengan email + password langsung jadi tanpa kode email, tidak perlu setelan apa pun.
+- Tombol **Masuk dengan Google** butuh internet, `localhost:8000` (port 8000 harus kosong), dan email Google yang boleh login
+  (lihat "Login dengan Google" di bawah). Kalau tidak bisa dipakai, login email tetap berfungsi.
+- Kalau muncul `origin_mismatch` dari Google: alamat di browser bukan `http://localhost:8000` persis.
+- Jangan bagikan file `.env` yang berisi password email (SMTP). `.env` bawaan hanya berisi Client ID Google yang bersifat publik.
+
+Menjalankan test: `python3 -m unittest -v` (termasuk `test_auth.py`).
 
 ## Struktur
 
     generator.py    pembuat soal + pengecek jawaban (inti)
     server.py       server web + API
-    static/         index.html, style.css, app.js
+    auth.py         akun: database SQLite, hash password, sesi, kirim email verifikasi
+    static/         index.html, style.css, app.js, auth.js (UI login/daftar)
+    data/app.db     database akun (dibuat otomatis, tidak ikut git)
     static/assets/  gambar pita & tombol layar hasil
     static/fonts/   BryndanWriteBook.ttf (font tulisan tangan; cek lisensi sebelum dipakai publik)
     test_generator.py
@@ -71,3 +91,68 @@ Halaman utama sekarang **Map Belajar** (jalur seperti Duolingo): Materi → Lati
 - Menambah langkah/materi: edit `SECTIONS` dan `MATERI` di `static/app.js`. Latihan per langkah ada di `generator.py` (topik tersembunyi seperti `bb-tambah`, `pc-cerita`, `pl-dua`, `pt-balik`, `ps-diskon`, `kl-segitiga`, `st-median`; tidak muncul di Practice).
 - Tiap bagian ditutup **Review** (diberi nama topiknya; soal campuran satu topik, timer 20 detik per soal, 30 detik untuk soal cerita panjang; lulus kalau benar minimal 7 dari 10).
 - Menu topik lama sekarang bernama **Practice Mode** (sidebar kiri; di HP menu ada di bawah).
+
+
+## Akun (login / sign up dengan email)
+
+Layar yang ada (`static/index.html`, logikanya di `static/auth.js`):
+- **Tampilan awal** (logo `static/assets/logo.png`): tombol *Masuk* dan *Masuk sebagai Guest*. Muncul kalau belum login dan belum memilih Guest; pilihan Guest diingat di perangkat. *Log Out* membawa kembali ke sini.
+- **Masuk / Daftar**: form di layar sendiri (Daftar lewat link "Daftar sekarang"; Lupa password di sebelah label password).
+- **Akun Saya**: Guest melihat ajakan login; yang sudah login melihat nama, email, statistik, *Log Out*, dan *Hapus data* (menghapus progres + riwayat latihan; akunnya tetap ada).
+
+Ringkasnya: Setelah login, progres Map Belajar
+dan riwayat latihan (sesi, soal benar, akurasi, 5 latihan terakhir) disimpan **di server per akun**, jadi ikut
+ke perangkat mana pun. Progres yang sudah dibuat sebagai tamu otomatis digabung ke akun saat login pertama.
+
+Alur: Sign Up (nama, email, password min. 8) -> kode 6 angka dikirim ke email -> masukkan kode -> otomatis login.
+Ada juga **Lupa password** (kode reset lewat email) dan **Log Out**.
+
+### Mengaktifkan email asli (SMTP)
+
+1. Salin `.env.example` menjadi `.env`, isi `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`.
+   Untuk Gmail: aktifkan verifikasi 2 langkah, buat *App password*, pakai itu sebagai `SMTP_PASSWORD`
+   (bukan password Gmail biasa). Layanan lain (Brevo, Mailgun, SendGrid, Zoho) juga bisa lewat SMTP.
+2. Jalankan `python3 server.py`. Baris "Email: SMTP aktif" muncul di terminal kalau terbaca.
+3. Tanpa `.env` (SMTP belum disetel) Sign Up **langsung jadi tanpa kode email**. Kalau kamu ingin tetap memakai kode
+   tanpa SMTP, set `EMAIL_VERIFY=on`: kode dicetak di terminal server (mode dev).
+4. `EMAIL_VERIFY=off` mematikan verifikasi walaupun SMTP sudah disetel; `on` mewajibkannya. Bawaannya `auto`.
+   Tanpa verifikasi, siapa pun bisa mendaftar dengan email orang lain, dan "Lupa password" disembunyikan.
+
+Catatan: Gmail membatasi ~500 email/hari dan cocok untuk tugas/demo. Untuk dipakai banyak orang,
+pakai layanan email transaksional dan alamat pengirim dari domain sendiri.
+
+### Keamanan yang sudah ada
+
+Password di-hash (scrypt + salt), tidak pernah disimpan polos. Sesi = cookie acak `HttpOnly` + `SameSite=Lax`
+(30 hari, disimpan sebagai hash). Kode verifikasi berlaku 15 menit, maksimal 5 kali salah, kirim ulang tiap 60 detik.
+Login dibatasi 8 percobaan gagal per 15 menit. Pesan error login sama untuk email salah/password salah.
+Reset password mengeluarkan semua sesi lama. Kalau dipasang online, wajib HTTPS dan set `COOKIE_SECURE=1`.
+
+### Login dengan Google
+
+Tombol **Masuk dengan Google** muncul di form Masuk / Daftar kalau `GOOGLE_CLIENT_ID` diisi di `.env`. Tanpa itu, tombolnya
+tidak tampil dan login email + password jalan seperti biasa. Tidak ada pustaka tambahan.
+
+1. Buka <https://console.cloud.google.com/> > buat project > **APIs & Services > OAuth consent screen** (External, isi nama
+   aplikasi + email), tambahkan emailmu dan teman-teman yang mau mencoba di **Test users** selama masih mode Testing.
+2. **Credentials > Create credentials > OAuth client ID > Web application**. Di **Authorized JavaScript origins** isi alamat
+   situs, contoh: `http://localhost:8000` (untuk percobaan) dan `https://domainmu.id` (kalau sudah online).
+3. Salin Client ID ke `.env`: `GOOGLE_CLIENT_ID=...apps.googleusercontent.com`, lalu jalankan ulang `python3 server.py`
+   (terminal menulis `Login Google: aktif`). Buka lewat `http://localhost:8000`.
+
+Cara kerjanya: tombol Google menghasilkan ID token, browser mengirimnya ke `POST /api/auth/google`, server meminta Google
+memeriksa tanda tangannya (`oauth2.googleapis.com/tokeninfo`) lalu memastikan `aud` = Client ID kita, `iss` = Google, belum
+kedaluwarsa, dan `email_verified` = true. Setelah itu sesi cookie yang sama dengan login biasa dipakai.
+- Email Google baru langsung dibuatkan akun (sudah terverifikasi, tanpa kode email).
+- Kalau emailnya sudah punya akun, akun itu dihubungkan (progres dan riwayatnya tetap). Akun yang daftar manual tapi belum
+  sempat verifikasi akan kehilangan passwordnya saat dihubungkan, supaya tidak bisa dibajak.
+- Akun yang dibuat lewat Google tidak punya password. Kalau mau, pakai **Lupa password** untuk membuat satu (butuh SMTP).
+- Server butuh akses internet keluar ke `oauth2.googleapis.com`. Database lama otomatis diberi kolom `google_sub`.
+
+## Header materi & latihan
+
+Layar materi dan latihan memakai bar kayu `.topbar` yang menempel di tepi atas layar (di luar kartu, `position: fixed`).
+- Materi: hanya nama materi (awalan "Materi:" dibuang otomatis di `showMateri`).
+- Latihan: label kecil **Latihan** (atau **Review** untuk langkah Review di map), nama topik di bawahnya, nomor soal `2/10`, dan bar progres biru di tepi bawah bar.
+- Tinggi bar diatur lewat `--topbar-h` (`body.bar-materi` / `body.bar-quiz` di `style.css`); `body.has-topbar` memberi ruang di atas kartu.
+- Nama yang tampil di header bisa diganti per langkah lewat opsi `name` pada `startTopic` (riwayat tetap memakai `topic.title`).
