@@ -34,7 +34,7 @@ Potongan kode lain untuk Orang 2 (widget koin, mini-game, bacakan soal) ada di b
 
 ```bash
 python server.py            # lalu buka http://127.0.0.1:8000/dev.html  (Windows: python, bukan python3)
-python -m unittest -v       # 21 test: 10 punya Orang 1 + 11 punya Orang 3
+python -m unittest -v       # 33 test: 22 test generator + 11 punya Orang 3
 node --test                 # 51 test JavaScript (butuh Node 18 ke atas)
 ```
 
@@ -135,16 +135,11 @@ window.Rewards = window.Rewards || { onAnswer() {}, onLevelComplete() {}, getSta
 
 ## Nyawa dan streak harian di kuis
 
-**Nyawa (hati):** tiap set soal mulai dengan 3 hati (`aset/hati.svg`). Jawaban salah menghilangkan satu hati dengan animasi pecah. Salah 3 kali: pembahasan soal terakhir tetap tampil, tombol berubah jadi "Lihat hasil", lalu sisa soal dilewati. Di layar hasil muncul "💔 Nyawa habis di soal ke-N. X soal tidak dikerjakan.", dan donat skor menyisakan bagian abu-abu untuk soal yang tidak dikerjakan.
-
-Nyawa juga berlaku di latihan Map Belajar (tanpa timer). Kalau nyawa habis sebelum soal ke-10, latihan otomatis belum lulus karena butuh minimal 7 benar (`PASS`), dan anak bisa langsung "Coba lagi".
-
-Pengaturan di bagian atas `app.js`:
-
-```js
-const LIVES = 3;                    // jumlah nyawa
-const TIMEOUT_COSTS_LIFE = false;   // true = "waktu habis" juga mengurangi nyawa
-```
+**Nyawa (hati):** setelah digabung dengan versi papan Pengaturan, nyawa memakai sistem dari `app.js` versi tersebut:
+jumlahnya dipilih anak di papan Pengaturan Practice Mode (1-10, bawaan 3; `MIN_LIVES`/`MAX_LIVES`/`DEFAULT_LIVES`),
+jawaban salah atau waktu habis mengurangi satu hati, dan nyawa habis langsung ke hasil akhir (sisa soal dihitung Tidak Terjawab).
+Map Belajar tanpa nyawa. Konstanta lama `LIVES`, `TIMEOUT_COSTS_LIFE`, `renderLives` dan gambar `aset/hati.svg` di kuis tidak dipakai lagi
+(hati di kuis memakai `assets/nyawa.png`; `aset/hati.svg` masih dipakai mini-game).
 
 **Streak harian (api):** memakai `aset/api.svg`. Satu hari dihitung kalau anak menjawab minimal satu soal hari itu (benar atau salah).
 

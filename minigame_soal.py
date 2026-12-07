@@ -21,6 +21,8 @@ JUMLAH_OPSI = 4
 PANJANG_MAKS = 60      # soal cerita yang panjang dilewati: anak tidak sempat membaca sambil menangkap
 MAKS_SOAL = 20
 TOPIK_BOLEH_NEGATIF = {"bilangan-bulat", "persamaan-linear"}
+# Topik yang soalnya hampir selalu berupa kalimat (bangun datar): soal panjang tetap dipakai.
+TOPIK_SOAL_CERITA = {"keliling-luas"}
 
 # Awalan kalimat soal dipendekkan supaya muat di layar HP saat bermain.
 RINGKAS = [
@@ -118,15 +120,20 @@ def buat_soal_minigame(topic, count=10, rng=None):
     hasil, sudah = [], set()
     for i in range(count):
         level = 1 + (i * 3) // count
-        q, cadangan = None, None
-        for _ in range(60):
-            q = fn(rng, level)
-            pendek = ringkas_prompt(q["prompt"])
-            if pendek in sudah:
-                continue
-            if len(pendek) <= PANJANG_MAKS:
+        q, cadangan, ketemu = None, None, False
+        # Kalau di level ini soalnya cerita panjang semua (mis. persentase level 3), coba level di bawahnya.
+        for lv in range(level, 0, -1):
+            for _ in range(60):
+                q = fn(rng, lv)
+                pendek = ringkas_prompt(q["prompt"])
+                if pendek in sudah:
+                    continue
+                if len(pendek) <= PANJANG_MAKS:
+                    ketemu = True
+                    break
+                cadangan = cadangan or q   # topik yang isinya soal cerita semua: tetap dipakai
+            if ketemu:
                 break
-            cadangan = cadangan or q   # topik yang isinya soal cerita semua: tetap dipakai
         else:
             q = cadangan or q
         mq = ke_pilihan_ganda(q, rng, boleh_negatif)

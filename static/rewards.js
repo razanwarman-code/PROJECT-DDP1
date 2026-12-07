@@ -17,6 +17,12 @@
  *   Rewards.subscribe(fn)                 fn(state, peristiwa) dipanggil tiap data berubah
  *   Rewards.pengaturan.suaraOtomatis      true = onAnswer otomatis memutar Sound.benar()/Sound.salah()
  *
+ * Koin untuk membuka materi bonus (dibuka sekali, terbuka selamanya):
+ *   Rewards.buka(id, harga)               -> { ok, sudah, kurang }  mengurangi koin & mencatat materi terbuka
+ *   Rewards.sudahBuka(id)                 -> true/false
+ *   Rewards.onKuisSelesai({dijawab, total, gameOver})   bonus usaha kalau kuis dikerjakan sampai habis
+ *   Rewards.onPerbaikan(jumlahBenar)      koin untuk soal salah yang berhasil diperbaiki
+ *
  * Semua data disimpan di localStorage dengan kunci "rewards". Tidak ada data anak yang dikirim ke server.
  */
 (function (global) {
@@ -32,6 +38,8 @@
     bonusBeruntun: 5,        // bonus tiap kelipatan 5 benar berturut-turut
     koinPerBintang: 5,       // level selesai: bintang x 5 koin
     koinMinigameMaks: 50,    // batas koin dari sekali main mini-game
+    bonusSelesaiKuis: 3,     // bonus usaha: kuis dikerjakan sampai soal terakhir (tidak peduli benar/salah)
+    minSoalBonus: 5,         // kuis di bawah ini tidak dapat bonus (supaya tidak diulang-ulang 1 soal saja)
     maksRiwayat: 300,        // jawaban terakhir yang disimpan (untuk halaman orang tua)
     jendelaTopik: 10,        // berapa jawaban terakhir per topik yang dinilai
     minJawabUntukNilai: 5,   // di bawah ini topik dianggap "baru mulai"
@@ -47,12 +55,16 @@
     { id: 'semua-level', nama: 'Juara Semua Level', deskripsi: 'Menyelesaikan semua level', ikon: 'badge-juara.svg' }
   ];
 
-  // ---------- Tanggal (pakai jam lokal perangkat, bukan UTC) ----------
+  // ---------- Tanggal (patokan WIB, UTC+7, apa pun zona waktu perangkat) ----------
+  // Pergantian hari (streak, quest harian) selalu pukul 00:00 WIB.
+
+  var WIB_MS = 7 * 3600000;
 
   function dua(n) { return (n < 10 ? '0' : '') + n; }
 
   function kunciHari(tanggal) {
-    return tanggal.getFullYear() + '-' + dua(tanggal.getMonth() + 1) + '-' + dua(tanggal.getDate());
+    var d = new Date(tanggal.getTime() + WIB_MS);
+    return d.getUTCFullYear() + '-' + dua(d.getUTCMonth() + 1) + '-' + dua(d.getUTCDate());
   }
 
   function keUTC(kunci) {
@@ -76,6 +88,8 @@
     return {
       versi: VERSI,
       koin: 0,
+      koinDipakai: 0,                             // total koin yang sudah dibelanjakan
+      terbuka: {},                                // id materi bonus -> waktu dibuka (ISO)
       totalBenar: 0,
       totalJawab: 0,
       beruntun: 0,
@@ -97,9 +111,14 @@
   function rapikan(data) {
     var s = stateAwal();
     if (!objek(data)) return s;
-    ['koin', 'totalBenar', 'totalJawab', 'beruntun', 'beruntunTerbaik'].forEach(function (k) {
+    ['koin', 'koinDipakai', 'totalBenar', 'totalJawab', 'beruntun', 'beruntunTerbaik'].forEach(function (k) {
       if (angka(data[k])) s[k] = Math.floor(data[k]);
     });
+    if (objek(data.terbuka)) {
+      Object.keys(data.terbuka).slice(0, 200).forEach(function (id) {
+        if (id.length <= 60 && typeof data.terbuka[id] === 'string') s.terbuka[id] = data.terbuka[id];
+      });
+    }
     if (objek(data.streak)) {
       if (angka(data.streak.hari)) s.streak.hari = Math.floor(data.streak.hari);
       if (angka(data.streak.terbaik)) s.streak.terbaik = Math.floor(data.streak.terbaik);
@@ -358,6 +377,48 @@
       return n;
     }
 
+    // Bonus usaha: kuis dikerjakan sampai soal terakhir. Nilai benar/salah tidak dihitung.
+    function onKuisSelesai(info) {
+      info = objek(info) ? info : {};
+      var total = bulat(info.total, 0, 100000), dijawab = bulat(info.dijawab, 0, 100000);
+      var koin = (info.gameOver !== true && total >= ATURAN.minSoalBonus && dijawab >= total) ? ATURAN.bonusSelesaiKuis : 0;
+      if (koin) {
+        s.koin += koin;
+        simpan();
+        kabari({ jenis: 'bonus-kuis', koin: koin, badgeBaru: [] });
+      }
+      return { koin: koin };
+    }
+
+    // Koin untuk soal salah yang berhasil diperbaiki (sama dengan koin jawaban benar, jadi tidak ada untungnya salah dulu).
+    function onPerbaikan(jumlahBenar) {
+      var n = bulat(jumlahBenar, 0, 1000);
+      var koin = n * ATURAN.koinPerBenar;
+      if (koin) {
+        s.koin += koin;
+        simpan();
+        kabari({ jenis: 'perbaiki', koin: koin, badgeBaru: [] });
+      }
+      return { koin: koin };
+    }
+
+    function sudahBuka(id) { return Object.prototype.hasOwnProperty.call(s.terbuka, String(id)); }
+
+    // Beli materi bonus. Sekali dibuka tetap terbuka (membeli lagi tidak memotong koin).
+    function buka(id, harga) {
+      id = String(id === undefined || id === null ? '' : id).slice(0, 60);
+      harga = bulat(harga, 0, 1000000);
+      if (!id) return { ok: false, kurang: 0 };
+      if (sudahBuka(id)) return { ok: true, sudah: true };
+      if (s.koin < harga) return { ok: false, kurang: harga - s.koin };
+      s.koin -= harga;
+      s.koinDipakai += harga;
+      s.terbuka[id] = sekarang().toISOString();
+      simpan();
+      kabari({ jenis: 'buka', id: id, harga: harga, badgeBaru: [] });
+      return { ok: true, sudah: false };
+    }
+
     function reset() {
       s = stateAwal();
       simpan();
@@ -395,6 +456,10 @@
       setTotalLevel: setTotalLevel,
       recordMinigame: recordMinigame,
       addCoins: addCoins,
+      onKuisSelesai: onKuisSelesai,
+      onPerbaikan: onPerbaikan,
+      buka: buka,
+      sudahBuka: sudahBuka,
       reset: reset,
       muatUlang: muatUlang,
       subscribe: subscribe,
@@ -405,6 +470,7 @@
   var inti = {
     buatRewards: buatRewards,
     kunciHari: kunciHari,
+    WIB_MS: WIB_MS,
     selisihHari: selisihHari,
     ATURAN: ATURAN,
     BADGES: BADGES,
@@ -430,6 +496,7 @@
   function aset(nama) { return BASE_ASET + nama; }
 
   var penyimpanan = (function () {
+    if (window.GameStore) return window.GameStore.storage;   // per akun (lihat gamestore.js)
     try {
       var uji = '__rewards_uji__';
       window.localStorage.setItem(uji, '1');

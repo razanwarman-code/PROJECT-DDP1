@@ -1,19 +1,30 @@
 // Frontend latihan matematika. Semua soal & kunci jawaban datang dari server Python.
 
 const $ = (id) => document.getElementById(id);
-const TOTAL = 10;
-const LIVES = 3;                    // nyawa per set soal: salah 3 kali -> langsung ke hasil akhir
-const TIMEOUT_COSTS_LIFE = false;   // ubah ke true kalau "waktu habis" juga mengurangi nyawa
+const MIN_COUNT = 1, MAX_COUNT = 100;
+const MIN_TIME = 1, MAX_TIME = 30, DEFAULT_TIME = 20; // batas waktu per soal (detik)
+const MIN_LIVES = 1, MAX_LIVES = 10, DEFAULT_LIVES = 3; // nyawa (Practice Mode)
+const DIFF_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard" };
 
-// Streak harian (api) dicatat oleh rewards.js. Suara sudah diputar di check(),
+// Quest selesai -> kabari anak (hadiahnya diambil di tab Quest)
+if (window.Quests) {
+  Quests.subscribe((_st, ev) => {
+    if (ev && ev.selesai && ev.selesai.length) setTimeout(() => toast("🎁 Quest selesai! Ambil hadiahnya di tab Quest"), 1200);
+  });
+}
+
+// Streak harian (api) dicatat oleh rewards.js (Orang 3). Suara sudah diputar di check(),
 // notifikasi badge belum dipakai di halaman ini.
 if (window.Rewards) {
   Rewards.pengaturan.suaraOtomatis = false;
   Rewards.pengaturan.toastBadge = false;
 }
 
-const S = { topic: null, qs: [], i: 0, score: 0, locked: false, selected: null, log: [], filter: "all", streak: 0,
-  timer: null, run: 0, checking: false, timedOut: false, pendingTimeout: false, lives: LIVES, gameOver: false };
+// Pilihan di menu (sebelum mulai). S.* di bawah = sesi kuis yang sedang/baru berjalan.
+const P = { topic: null, count: 10, difficulty: "normal", time: DEFAULT_TIME, lives: DEFAULT_LIVES };
+
+const S = { topic: null, count: 10, difficulty: "normal", time: DEFAULT_TIME, lives: null, livesLeft: 0, gameOver: false, qs: [], i: 0, score: 0, locked: false, selected: null, log: [], filter: "all", streak: 0,
+  timer: null, run: 0, checking: false, timedOut: false, pendingTimeout: false, repair: false };
 
 // ---------- util ----------
 function esc(str) {
@@ -28,14 +39,27 @@ function rich(text) {
   );
 }
 
-const SCREENS = ["map", "home", "akun", "materi", "quiz", "result"];
-const NAV_SCREENS = ["map", "home", "akun"];
+// Posisi scroll terakhir tiap tab sidebar (map / home = Practice / akun): { y, done }.
+// done = jumlah langkah selesai saat meninggalkan tab; kalau berubah, map kembali ke langkah berikutnya.
+const tabScroll = {};
+function restoreScroll(y) { requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" })); }
+
+const SCREENS = ["welcome", "auth", "map", "home", "quest", "rank", "akun", "materi", "quiz", "result"];
+const NAV_SCREENS = ["map", "home", "quest", "rank", "akun"];
 
 function show(name) {
+  if (window.Mascot) Mascot.screen(name);
   for (const id of SCREENS) $(id).classList.toggle("hidden", id !== name);
   const card = document.querySelector("main.card");
   card.classList.toggle("plain", name !== "quiz"); // hanya layar soal yang memakai kartu putih
-  for (const k of ["map", "home", "akun", "materi"]) card.classList.toggle("is-" + k, name === k);
+  for (const k of ["map", "home", "quest", "rank", "akun", "materi", "welcome", "auth"]) card.classList.toggle("is-" + k, name === k);
+  // header materi / latihan: bar tetap di atas layar (di luar kartu)
+  const bar = name === "materi" ? "materi" : name === "quiz" ? "quiz" : null;
+  $("materi-bar").classList.toggle("hidden", bar !== "materi");
+  $("quiz-bar").classList.toggle("hidden", bar !== "quiz");
+  document.body.classList.toggle("has-topbar", !!bar);
+  document.body.classList.toggle("bar-materi", bar === "materi");
+  document.body.classList.toggle("bar-quiz", bar === "quiz");
   const withNav = NAV_SCREENS.includes(name);
   $("nav").classList.toggle("hidden", !withNav);
   document.body.classList.toggle("has-nav", withNav);
@@ -61,36 +85,155 @@ const TOPIC_ICONS = {
   "pecahan":          { file: "ikon_pecahan.png",         w: 293 },
   "persamaan-linear": { file: "ikon_persamaan.png",       w: 266 },
   "pertidaksamaan":   { file: "ikon_pertidaksamaan.png",  w: 244 },
+  "persentase":       { file: "ikon_persentase.png",      w: 256 },
+  "keliling-luas":    { file: "ikon_luas_keliling.png",   w: 246 },
+  "statistika":       { file: "ikon_statistika.png",      w: 266 },
 };
+
+let TOPIC_LIST = [];
 
 async function loadTopics() {
   const box = $("topics");
   try {
     const { topics } = await api("/api/topics");
-    box.innerHTML = "";
-    for (const t of topics) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "topic";
-      const ico = TOPIC_ICONS[t.id];
-      b.innerHTML =
-        `<img class="t-plank" src="assets/papan.png" alt="" width="1003" height="200">` +
-        `<img class="t-plank-hover" src="assets/papan_hover.png" alt="" width="1019" height="216">` +
-        `<span class="t-text"><span class="t-title">${esc(t.title)}</span><span class="t-desc">${esc(t.desc)}</span></span>` +
-        (ico ? `<img class="t-ico" src="assets/${ico.file}" alt="" style="--iw:${ico.w}" width="${ico.w}">` : "");
-      b.onclick = () => startTopic(t);
-      box.appendChild(b);
-    }
+    TOPIC_LIST = topics;
+    renderTopics();
   } catch (e) {
     box.textContent = "Gagal memuat topik. Pastikan server Python sedang berjalan.";
   }
 }
 
+// Materi bonus (topik dengan harga) terkunci sampai dibeli dengan koin; sekali dibuka terbuka selamanya.
+const bonusTerkunci = (t) => !!(t.bonus && window.Rewards && !Rewards.sudahBuka(t.id));
+
+function renderTopics() {
+  const box = $("topics");
+  box.innerHTML = "";
+  for (const t of TOPIC_LIST) {
+    const locked = bonusTerkunci(t);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "topic" + (locked ? " locked" : "");
+    b.setAttribute("aria-pressed", "false");
+    const ico = TOPIC_ICONS[t.id];
+    b.innerHTML =
+      `<picture><source media="(max-width: 560px)" srcset="assets/papan_mobile.png"><img class="t-plank" src="assets/papan.png" alt="" width="1003" height="200"></picture>` +
+      `<picture><source media="(max-width: 560px)" srcset="assets/papan_mobile_hover.png?v=2"><img class="t-plank-hover" src="assets/papan_hover.png" alt="" width="1019" height="216"></picture>` +
+      `<span class="t-text"><span class="t-title">${esc(t.title)}${t.bonus ? ' <small class="t-tag">BONUS</small>' : ""}</span><span class="t-desc">${esc(t.desc)}</span></span>` +
+      (ico ? `<img class="t-ico" src="assets/${ico.file}" alt="" style="--iw:${ico.w}" width="${ico.w}">` : "") +
+      (locked ? `<span class="t-lock"><img src="aset/gembok.svg" alt="" width="40" height="40"><b>${t.bonus.harga} koin</b></span>` : "");
+    if (locked) b.setAttribute("aria-label", `${t.title}, terkunci. Buka dengan ${t.bonus.harga} koin`);
+    b.onclick = () => (locked ? openBuy(t) : selectTopic(t, b));
+    box.appendChild(b);
+  }
+}
+
+// Gembok ikut berubah kalau materi dibuka dari mana pun (mis. tab lain)
+if (window.Rewards) Rewards.subscribe((_s, ev) => { if (ev && (ev.jenis === "buka" || ev.jenis === "sinkron") && TOPIC_LIST.length) renderTopics(); });
+
+// Dialog beli materi bonus
+let buyTopic = null;
+function openBuy(t) {
+  buyTopic = t;
+  const koin = Rewards.getState().koin, harga = t.bonus.harga, kurang = harga - koin;
+  $("buy-judul").textContent = t.title;
+  $("buy-teks").innerHTML = kurang > 0
+    ? `Koinmu <b>${koin}</b>, belum cukup untuk membuka materi ini (<b>${harga} koin</b>). Kurang <b>${kurang} koin</b> lagi. Kerjakan quest dan latihan untuk mengumpulkan koin!`
+    : `Buka <b>${esc(t.title)}</b> dengan <b>${harga} koin</b>? Koinmu sekarang <b>${koin}</b>. Sekali dibuka, materi ini terbuka selamanya.`;
+  $("buy-ok").classList.toggle("hidden", kurang > 0);
+  $("buy-batal").textContent = kurang > 0 ? "Oke" : "Nanti dulu";
+  $("buy").classList.remove("hidden");
+  (kurang > 0 ? $("buy-batal") : $("buy-ok")).focus();
+}
+function closeBuy() { $("buy").classList.add("hidden"); buyTopic = null; }
+$("buy-batal").onclick = closeBuy;
+$("buy").addEventListener("click", (e) => { if (e.target === $("buy")) closeBuy(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("buy").classList.contains("hidden")) closeBuy(); });
+$("buy-ok").onclick = () => {
+  const t = buyTopic;
+  if (!t) return;
+  const r = Rewards.buka(t.id, t.bonus.harga);
+  closeBuy();
+  if (!r.ok) return toast("Koinmu belum cukup");
+  renderTopics();
+  const btn = [...$("topics").querySelectorAll(".topic")][TOPIC_LIST.findIndex((x) => x.id === t.id)];
+  if (btn) { selectTopic(t, btn); btn.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  toast(`🔓 ${t.title} terbuka!`);
+};
+
+// ---------- pengaturan Practice Mode: topik, jumlah soal, kesulitan, waktu ----------
+function selectTopic(topic, btn) {
+  P.topic = topic;
+  for (const b of $("topics").querySelectorAll(".topic")) {
+    const on = b === btn;
+    b.classList.toggle("selected", on); // tampil seperti saat di-hover
+    b.setAttribute("aria-pressed", on);
+  }
+  updateSetup();
+}
+
+// Tiga isian angka di papan Pengaturan. Semuanya bilangan bulat dalam rentang min..max; selain itu dianggap tidak valid.
+const FIELDS = {
+  count: { min: MIN_COUNT, max: MAX_COUNT, def: 10,            digits: 3, name: "Jumlah soal", unit: "" },
+  time:  { min: MIN_TIME,  max: MAX_TIME,  def: DEFAULT_TIME,  digits: 2, name: "Waktu",       unit: " detik" },
+  lives: { min: MIN_LIVES, max: MAX_LIVES, def: DEFAULT_LIVES, digits: 2, name: "Nyawa",       unit: "" },
+};
+
+// Nilai isian, atau null kalau kosong / di luar rentang.
+function readField(key) {
+  const f = FIELDS[key];
+  const v = $(key).value.trim();
+  if (!new RegExp(`^\\d{1,${f.digits}}$`).test(v)) return null;
+  const n = Number(v);
+  return n >= f.min && n <= f.max ? n : null;
+}
+
+function updateSetup() {
+  for (const [key, f] of Object.entries(FIELDS)) {
+    const n = readField(key);
+    const bad = n === null;
+    $(key + "-field").classList.toggle("invalid", bad);
+    $(key).setAttribute("aria-invalid", bad);
+    $(key + "-hint").textContent = bad ? `${f.name} harus ${f.min}-${f.max}${f.unit}!` : "";
+    P[key] = n;
+  }
+  $("start-hint").classList.toggle("hidden", !!P.topic);
+  $("btn-start").disabled = P.count === null || P.time === null || P.lives === null || !P.topic;
+}
+
+// Tombol - dan +: geser 1 angka (tahan untuk mengulang). Isian kosong/tidak valid -> mulai dari nilai bawaan.
+function stepField(key, d) {
+  const f = FIELDS[key];
+  const raw = $(key).value.trim();
+  const n = /^\d+$/.test(raw) ? Math.min(f.max, Math.max(f.min, Number(raw) + d)) : f.def;
+  $(key).value = String(n);
+  updateSetup();
+}
+
+function startFromMenu() {
+  if (!P.topic || P.count === null || P.time === null || P.lives === null) return;
+  startTopic(P.topic, { origin: "practice", count: P.count, difficulty: P.difficulty, time: P.time, lives: P.lives });
+}
+
+// opts: origin ("practice" | "map"), node (langkah map), count, difficulty (easy|normal|hard; kosong = naik bertahap), time (detik; kosong = aturan bawaan), lives (nyawa; kosong = tanpa nyawa)
 async function startTopic(topic, opts = {}) {
+  const o = { count: 10, difficulty: null, time: null, lives: null, ...opts };
+  if (!$("home").classList.contains("hidden")) tabScroll.home = { y: window.scrollY, done: 0 };  // posisi menu Practice
+  const startBtn = $("btn-start");
+  startBtn.disabled = true; // cegah klik ganda selama soal dimuat
   try {
-    const data = await api(`/api/questions?topic=${encodeURIComponent(topic.id)}&count=${TOTAL}`);
+    const data = await api(`/api/questions?topic=${encodeURIComponent(topic.id)}&count=${o.count}` +
+      (o.difficulty ? `&difficulty=${encodeURIComponent(o.difficulty)}` : ""));
+    S.count = o.count;
+    S.difficulty = o.difficulty;
+    S.time = o.time;
+    S.lives = o.lives;          // null = tanpa nyawa (Map Belajar)
+    S.livesLeft = o.lives || 0;
+    S.gameOver = false;
     S.topic = topic;
     S.opts = opts;
+    S.repair = false;
+    S.pts = 0;
     S.origin = opts.origin || "practice";   // kembali ke map atau ke Practice Mode
     S.node = opts.node || null;             // langkah di Map Belajar (null kalau dari Practice)
     S.qs = data.questions;
@@ -99,16 +242,26 @@ async function startTopic(topic, opts = {}) {
     S.log = [];
     S.filter = "all";
     S.streak = 0;
-    S.lives = LIVES;
-    S.gameOver = false;
     S.run++;
     updateStreak(false);
-    renderLives(false);
-    $("topic-title").textContent = topic.title;
+    renderHearts();
+    const name = o.name || topic.title;   // nama yang tampil di header (title asli tetap dipakai untuk riwayat)
+    $("topic-kind").textContent = o.node && o.node.timed ? "Review" : "Latihan";
+    $("topic-title").textContent = name;
+    // Practice Mode: tingkat kesulitan ditampilkan sebagai tombol bergambar (Easy / Normal / Hard) di header
+    const dImg = $("topic-diff");
+    if (o.difficulty) {
+      dImg.src = `assets/diff_${o.difficulty}.png`;
+      dImg.alt = `Tingkat kesulitan: ${DIFF_LABEL[o.difficulty]}`;
+    }
+    dImg.classList.toggle("hidden", !o.difficulty);
     show("quiz");
+    fitOneLine($("topic-title"));
     renderQuestion();
   } catch (e) {
     alert(e.message);
+  } finally {
+    updateSetup(); // aktifkan lagi tombol Mulai sesuai isian menu
   }
 }
 
@@ -116,7 +269,47 @@ function goMenu() {
   S.run++;
   stopTimer();
   setTheme("");
-  if (S.origin === "map") showMap(); else show("home");
+  if (S.origin === "map") return showMap();
+  // topik dipilih ulang tiap kali; jumlah soal, kesulitan & waktu dibiarkan seperti terakhir
+  P.topic = null;
+  for (const b of $("topics").querySelectorAll(".topic")) {
+    b.classList.remove("selected");
+    b.setAttribute("aria-pressed", "false");
+  }
+  updateSetup();
+  show("home");
+  if (tabScroll.home) restoreScroll(tabScroll.home.y);   // kembali ke posisi menu Practice sebelum mulai soal
+}
+
+// ---------- nyawa ----------
+// Salah menjawab atau waktu habis = -1 nyawa. Nyawa habis -> langsung ke hasil akhir.
+function heartsLabel() {
+  $("hearts").setAttribute("aria-label", `Nyawa tersisa ${S.livesLeft} dari ${S.lives}`);
+}
+
+function renderHearts() {
+  const box = $("hearts");
+  box.innerHTML = "";
+  box.classList.toggle("hidden", S.lives === null);
+  if (S.lives === null) return;
+  for (let i = 0; i < S.lives; i++) {
+    const h = new Image();
+    h.className = "heart" + (i >= S.livesLeft ? " lost" : "");
+    h.src = "assets/nyawa.png";
+    h.alt = "";
+    h.width = 64; h.height = 53;
+    box.appendChild(h);
+  }
+  heartsLabel();
+}
+
+function loseLife() {
+  if (S.lives === null) return;
+  S.livesLeft = Math.max(0, S.livesLeft - 1);
+  const h = $("hearts").children[S.livesLeft];   // hati paling kanan yang masih penuh
+  if (h) h.classList.add("lost", "breaking");
+  heartsLabel();
+  if (S.livesLeft === 0) S.gameOver = true;
 }
 
 // ---------- streak ----------
@@ -138,33 +331,10 @@ function updateStreak(grew) {
   }
 }
 
-// ---------- nyawa (hati) ----------
-// Hati hilang dari kanan. lost = true: hati yang barusan hilang diberi animasi pecah.
-function renderLives(lost) {
-  const el = $("lives");
-  if (!el) return;
-  el.innerHTML = "";
-  for (let i = 0; i < LIVES; i++) {
-    const img = document.createElement("img");
-    img.src = "aset/hati.svg";
-    img.alt = "";
-    img.className = "life" + (i >= S.lives ? " gone" : "") + (lost && i === S.lives ? " breaking" : "");
-    el.appendChild(img);
-  }
-  el.setAttribute("aria-label", `Nyawa ${S.lives} dari ${LIVES}`);
-}
-
-// Kurangi satu nyawa. Kalau habis, soal berikutnya tidak dikerjakan dan langsung ke hasil.
-function loseLife() {
-  S.lives = Math.max(0, S.lives - 1);
-  renderLives(true);
-  if (S.lives === 0) S.gameOver = true;
-}
-
 // ---------- timer ----------
-const TIME_LIMIT = 20;       // detik per soal
-const TIME_LIMIT_LONG = 30;  // soal cerita (teks panjang)
-const WARN_AT = 5;           // detik terakhir: lingkaran merah
+// Practice Mode: batas waktu per soal dipilih pemain di menu (S.time, 1-30 detik).
+const TIME_LIMIT = 20, TIME_LIMIT_LONG = 30; // bawaan Review (soal bertimer) di Map Belajar (soal panjang 30 detik)
+const WARN_AT = 5;           // detik terakhir: lingkaran merah (maksimal sepertiga dari batas waktu)
 
 function stopTimer() {
   if (S.timer) { clearInterval(S.timer); S.timer = null; }
@@ -173,7 +343,7 @@ function stopTimer() {
 function drawTimer(left, total) {
   const el = $("timer");
   if (!el) return;
-  const low = left <= WARN_AT;
+  const low = left <= Math.min(WARN_AT, total / 3);
   const deg = (1 - left / total) * 360; // lingkaran terisi searah jarum jam
   $("timer-fill").style.background =
     `conic-gradient(from 0deg at var(--cx) var(--cy), ${low ? "#ef4444" : "#fca5a5"} ${deg}deg, transparent 0)`;
@@ -231,8 +401,13 @@ async function onTimeout() {
   });
   S.streak = 0;
   updateStreak(false);
-  if (TIMEOUT_COSTS_LIFE) loseLife();
-  toast(S.gameOver ? "⏰ Waktu habis! Nyawa habis." : "⏰ Waktu habis!");
+  loseLife();
+  if (S.gameOver) {
+    toast("⏰ Waktu habis! 💔 Nyawa habis");
+    return showResult();
+  }
+  toast("⏰ Waktu habis!");
+  if (window.Mascot) Mascot.waktu();
   next();
 }
 
@@ -259,7 +434,7 @@ function renderQuestion() {
   setTheme("");
   hideFeedback();
 
-  $("progress-text").textContent = `Soal ${S.i + 1} dari ${S.qs.length}`;
+  $("progress-text").textContent = `${S.i + 1}/${S.qs.length}`;
   $("bar-fill").style.width = `${(S.i / S.qs.length) * 100}%`;
   $("prompt").innerHTML = `<span class="prompt-in">${rich(q.prompt)}</span>`;
   $("btn-check").classList.remove("hidden");
@@ -300,15 +475,15 @@ function renderQuestion() {
     wrap.innerHTML = noteInner(NOTES[3], "");
     wrap.appendChild(inp);
     area.appendChild(wrap);
-    inp.focus();
+    inp.focus({ preventScroll: true });
   }
   fitPrompt();
-  if (S.origin === "map") {   // latihan di Map Belajar: tanpa timer
+  if (S.origin === "map" && !(S.node && S.node.timed)) {   // latihan biasa di Map Belajar: tanpa timer; Review: pakai timer
     stopTimer();
     $("timer").classList.add("hidden");
   } else {
     $("timer").classList.remove("hidden");
-    startTimer(q.prompt.length > 45 ? TIME_LIMIT_LONG : TIME_LIMIT);
+    startTimer(S.time || (q.prompt.length > 45 ? TIME_LIMIT_LONG : TIME_LIMIT));
   }
 }
 
@@ -340,6 +515,17 @@ function fitText(box) {
     box.style.fontSize = size + "px";
   }
 }
+// Judul di header: satu baris; kecilkan huruf kalau terlalu panjang (mis. "Jajar Genjang & Trapesium")
+function fitOneLine(el, max = 26, min = 14) {
+  if (!el || !el.clientWidth) return;
+  let size = max;
+  el.style.fontSize = size + "px";
+  while (size > min && el.scrollWidth > el.clientWidth) { size -= 1; el.style.fontSize = size + "px"; }
+}
+window.addEventListener("resize", () => {
+  if (!$("quiz-bar").classList.contains("hidden")) fitOneLine($("topic-title"));
+  if (!$("materi-bar").classList.contains("hidden")) fitOneLine($("materi-title"));
+});
 window.addEventListener("resize", fitPrompt);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitPrompt);
 
@@ -390,20 +576,26 @@ async function check() {
   if (res.correct) S.score++;
   S.streak = res.correct ? S.streak + 1 : 0;
   updateStreak(res.correct);
-  if (!res.correct) loseLife();
+  if (res.points_gained) {   // poin leaderboard dihitung server (hanya akun login)
+    S.pts = (S.pts || 0) + res.points_gained;
+    if (Auth.user) Auth.user.points = res.points;
+  }
   S.log.push({
     status: res.correct ? "correct" : "wrong",
     prompt: q.prompt,
+    qobj: q,   // dipakai tombol "Ulangi soal yang salah"
     yourAnswer: q.type === "choice" ? rich(q.options[answer]) : esc(String(answer).trim()),
     correctAnswer: rich(res.answer_text),
     steps: res.steps || [],
     correct: res.correct,
   });
   setTheme(res.correct ? "correct" : "wrong");
+  if (!res.correct) loseLife();
   // Suara jawaban benar / salah (sound.js, Orang 3)
   if (window.Sound) { if (res.correct) Sound.benar(); else Sound.salah(); }
+  if (window.Mascot) { if (res.correct) Mascot.benar(res.points_gained ? `+${res.points_gained} poin` : "", S.streak); else Mascot.salah(); }
   // Streak harian: jawaban pertama hari ini menyalakan api
-  if (window.Rewards) {
+  if (window.Rewards && !S.repair) {   // soal perbaikan tidak menambah statistik & koin jawaban
     const r = Rewards.onAnswer(res.correct, S.topic.title || S.topic.id);   // nama topik tampil di parent.html
     if (r && r.hariBaru) {
       setTimeout(() => toast(r.streak > 1 ? `🔥 ${r.streak} hari berturut-turut!` : "🔥 Api streak menyala! Main lagi besok ya"), 400);
@@ -417,8 +609,7 @@ async function check() {
   } else {
     showFeedback("bad", `<div class="fb-title">Belum tepat</div>
       Jawaban yang benar: <strong>${rich(res.answer_text)}</strong>
-      <ol>${steps}</ol>
-      ${S.gameOver ? `<div class="fb-gameover">💔 Nyawa habis! Lanjut ke hasil akhir.</div>` : ""}`);
+      <ol>${steps}</ol>`);
   }
 
   // Tandai pilihan ganda / kunci input
@@ -437,12 +628,20 @@ async function check() {
   const next = $("btn-next");
   next.textContent = S.gameOver || S.i === S.qs.length - 1 ? "Lihat hasil" : "Lanjut";
   next.classList.remove("hidden");
-  next.focus();
+  next.focus({ preventScroll: true });   // jangan menggulir ke bawah: animasi hati & papan soal tetap terlihat
+  if (S.gameOver) {   // nyawa habis: beri waktu sebentar melihat hati pecah & jawaban benar, lalu otomatis ke hasil
+    toast("💔 Nyawa habis!");
+    const run = S.run;
+    setTimeout(() => {
+      if (run === S.run && S.gameOver && !$("quiz").classList.contains("hidden")) showResult();
+    }, 2200);
+  }
 }
 
 function next() {
+  if (S.gameOver) return showResult();
   S.i++;
-  if (S.gameOver || S.i >= S.qs.length) return showResult();   // nyawa habis: sisa soal dilewati
+  if (S.i >= S.qs.length) return showResult();
   renderQuestion();
 }
 
@@ -453,20 +652,12 @@ function showResult() {
   $("bar-fill").style.width = "100%";
   const total = S.qs.length;
   const nOk = S.score;
-  const nSkip = S.log.filter((x) => x.status === "timeout").length;
   const nBad = S.log.filter((x) => x.status === "wrong").length;
-  const nLeft = total - S.log.length;   // soal yang tidak dikerjakan karena nyawa habis
+  const nSkip = total - nOk - nBad;   // waktu habis + soal yang belum sempat dikerjakan (nyawa habis)
   $("rb-ok").textContent = `${nOk} Benar`;
   $("rb-bad").textContent = `${nBad} Salah`;
   $("rb-skip").textContent = `${nSkip} Tidak Terjawab`;
   $("ring").setAttribute("aria-label", `Skor ${nOk} dari ${total}`);
-  const note = $("result-note");
-  if (note) {
-    note.classList.toggle("hidden", !S.gameOver);
-    note.textContent = nLeft > 0
-      ? `💔 Nyawa habis di soal ke-${S.log.length}. ${nLeft} soal tidak dikerjakan.`
-      : "💔 Nyawa habis di soal terakhir.";
-  }
   S.filter = "all";
   const msg = $("pass-msg");
   if (S.node) {   // latihan dari Map Belajar: lulus kalau benar >= PASS
@@ -474,10 +665,33 @@ function showResult() {
     if (pass) markDone(S.node.id);
     msg.textContent = pass ? "Lulus! Langkah berikutnya sudah terbuka 🎉" : `Butuh minimal ${PASS} benar untuk lanjut. Coba lagi ya!`;
     msg.classList.remove("hidden");
+  } else if (S.gameOver) {
+    msg.textContent = "Nyawamu habis 💔 Soal yang belum sempat dikerjakan dihitung tidak terjawab.";
+    msg.classList.remove("hidden");
   } else {
     msg.classList.add("hidden");
   }
+  if (!S.repair) Auth.record({ topic: S.topic.title, difficulty: S.node ? null : S.difficulty, correct: nOk, total,
+    mode: S.node ? (S.node.timed ? "review" : "map") : "practice" });   // riwayat per akun (diabaikan kalau belum login)
+  // Bonus usaha: kuis dikerjakan sampai habis (+koin), atau soal salah berhasil diperbaiki (+koin)
+  const bonus = $("bonus-msg");
+  bonus.classList.add("hidden");
+  if (window.Rewards) {
+    const got = S.repair ? Rewards.onPerbaikan(nOk) : Rewards.onKuisSelesai({ dijawab: S.log.length, total, gameOver: S.gameOver });
+    if (got.koin > 0) {
+      bonus.textContent = S.repair ? `🔧 +${got.koin} koin karena kamu memperbaiki soal yang salah!` : `⭐ +${got.koin} koin bonus karena menyelesaikan semua soal!`;
+      bonus.classList.remove("hidden");
+    }
+  }
+  if (window.Quests && !S.repair) Quests.onKuisSelesai({ dijawab: nOk + nBad });   // quest "selesaikan kuis"
+  const salahLagi = S.log.filter((x) => x.status === "wrong" && x.qobj).length;
+  $("btn-repair").classList.toggle("hidden", salahLagi === 0);
+  $("btn-repair").textContent = `Ulangi ${salahLagi} soal yang salah`;
+  const pts = $("pts-msg");   // poin leaderboard sesi ini (hanya akun login)
+  pts.classList.toggle("hidden", !(Auth.user && S.pts > 0));
+  if (Auth.user && S.pts > 0) pts.textContent = `🏆 +${S.pts} poin masuk ke peringkat!`;
   show("result");
+  if (window.Mascot) Mascot.hasil(total ? Math.round((nOk / total) * 100) : 0);
   window.scrollTo(0, 0);
   animateRing(nOk, nBad, nSkip, total);
   try { renderReview(); } catch (e) { console.error(e); }
@@ -498,8 +712,7 @@ function drawRing(t, ok, bad, skip, total) {
     if (b > a) stops.push(`${color} ${a}deg ${b}deg`);
     start = end;
   }
-  const filled = Math.min(start, limit);   // sisa lingkaran abu-abu (termasuk soal yang tidak dikerjakan)
-  if (filled < 360) stops.push(`${RING_COLORS.track} ${filled}deg 360deg`);
+  if (limit < 360) stops.push(`${RING_COLORS.track} ${limit}deg 360deg`);
   $("ring").style.background = `conic-gradient(${stops.join(", ")})`;
   $("ring-pct").textContent = `${Math.round(t * (ok / total) * 100)}%`;
 }
@@ -576,6 +789,66 @@ $("btn-next").onclick = next;
 $("btn-back").onclick = goMenu;
 $("btn-menu").onclick = goMenu;
 $("btn-retry").onclick = () => startTopic(S.topic, S.opts);
+$("btn-repair").onclick = startRepair;
+
+// Ulangi soal yang tadi dijawab salah (soal yang sama; waktu habis tidak ikut karena soalnya sudah ditutup server)
+function startRepair() {
+  const qs = S.log.filter((x) => x.status === "wrong" && x.qobj).map((x) => x.qobj);
+  if (!qs.length) return;
+  S.qs = qs;
+  S.count = qs.length;
+  S.node = null;            // perbaikan tidak mengubah progres Map Belajar
+  S.repair = true;
+  S.pts = 0;
+  S.livesLeft = S.lives || 0;
+  S.gameOver = false;
+  S.i = 0; S.score = 0; S.log = []; S.filter = "all"; S.streak = 0;
+  S.run++;
+  updateStreak(false);
+  renderHearts();
+  $("topic-title").textContent = `Perbaiki: ${S.topic.title}`;
+  show("quiz");
+  renderQuestion();
+}
+$("btn-start").onclick = startFromMenu;
+
+// Jumlah soal / waktu / nyawa: hanya angka (maks. sesuai FIELDS); Enter = Mulai
+for (const [key, f] of Object.entries(FIELDS)) {
+  $(key).addEventListener("input", (e) => {
+    e.target.value = e.target.value.replace(/\D/g, "").slice(0, f.digits);
+    updateSetup();
+  });
+  $(key).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") startFromMenu();
+  });
+}
+
+// Tombol - / +: klik sekali = 1 langkah; ditahan = berulang. (Keyboard: Enter/Space memicu klik biasa.)
+for (const b of document.querySelectorAll(".step")) {
+  const key = b.dataset.field, d = Number(b.dataset.d);
+  let t1 = null, t2 = null;
+  const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = null; };
+  b.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    stepField(key, d);
+    t1 = setTimeout(() => { t2 = setInterval(() => stepField(key, d), 80); }, 400);
+  });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel", "blur"]) b.addEventListener(ev, stop);
+  b.addEventListener("click", (e) => { if (e.detail === 0) stepField(key, d); });
+}
+
+// Tingkat kesulitan: pilih satu dari Easy / Normal / Hard
+for (const b of $("difficulty").querySelectorAll(".diff-btn")) {
+  b.onclick = () => {
+    P.difficulty = b.dataset.level;
+    for (const o of $("difficulty").querySelectorAll(".diff-btn")) {
+      const on = o === b;
+      o.classList.toggle("active", on);
+      o.setAttribute("aria-checked", on);
+    }
+  };
+}
+updateSetup();
 
 // Enter: periksa jawaban / lanjut ke soal berikutnya
 document.addEventListener("keydown", (e) => {
@@ -593,9 +866,11 @@ loadTopics();
 (function () {
   const SEL = ".link, .img-btn, .nav-btn, .primary, .topic, .option, .pill, .r-toggle, .r-card, .rb";
   const PERIOD = 2000, EASE_MS = 250;
-  const canHover = matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!canHover || reduce) return;
+  // Dicek setiap kali kursor masuk (bukan sekali saat halaman dimuat), supaya tetap benar kalau kemampuan hover berubah
+  // di tengah jalan, mis. DevTools mode mobile lalu kembali ke desktop, atau mouse dicolok/dilepas.
+  const mqHover = matchMedia("(hover: hover) and (pointer: fine)");
+  const mqReduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const swayOn = () => mqHover.matches && !mqReduce.matches;
 
   const active = new Map(); // elemen -> {amp, target, max, t0, last}
   let raf = null;
@@ -632,6 +907,7 @@ loadTopics();
   }
 
   document.addEventListener("mouseover", (e) => {
+    if (!swayOn()) return;
     const el = e.target.closest(SEL);
     if (el && !el.contains(e.relatedTarget)) start(el);
   });
@@ -649,6 +925,8 @@ const PASS = 7; // latihan lulus kalau benar minimal 7 dari 10
 
 const M = (id, key, label) => ({ id: `${id}-m`, type: "materi", materi: key, label });
 const L = (id, topic, label) => ({ id: `${id}-l`, type: "latihan", topic, label });
+// Review: soal campuran satu topik, dikerjakan dengan timer (20 detik per soal). Namanya = nama topik (lihat renderMap)
+const BOSS = (topic) => ({ id: topic, type: "latihan", topic, timed: true, label: "Review" });
 const SECTIONS = [
   { title: "Operasi Bilangan Bulat", nodes: [
     { id: "tambah-m", type: "materi", materi: "tambah", label: "Penjumlahan" },
@@ -663,36 +941,74 @@ const SECTIONS = [
     { id: "bagi-m", type: "materi", materi: "bagi", label: "Pembagian" },
     { id: "bagi-l", type: "latihan", topic: "bb-bagi", label: "Pembagian" },
     { id: "bagi-h", type: "latihan", topic: "bb-hilang-bagi", label: "Pembagian (cari ?)" },
+    BOSS("bb-boss"),
   ] },
   { title: "Pecahan", nodes: [
     M("pc-senilai", "pc-senilai", "Pecahan Senilai"), L("pc-senilai", "pc-senilai", "Pecahan Senilai"),
     M("pc-tk", "pc-tk", "Tambah & Kurang"), L("pc-tk", "pc-tambah-kurang", "Tambah & Kurang"),
     M("pc-kali", "pc-kali", "Perkalian"), L("pc-kali", "pc-kali", "Perkalian"),
     M("pc-cerita", "pc-cerita", "Soal Cerita"), L("pc-cerita", "pc-cerita", "Soal Cerita"),
+    BOSS("pc-boss"),
   ] },
   { title: "Persamaan Linear", nodes: [
     M("pl-1", "pl-1", "Satu Langkah"), L("pl-1", "pl-satu", "Satu Langkah"),
     M("pl-2", "pl-2", "Dua Langkah"), L("pl-2", "pl-dua", "Dua Langkah"),
     M("pl-3", "pl-3", "Dua Ruas"), L("pl-3", "pl-dua-ruas", "Dua Ruas"),
+    BOSS("pl-boss"),
   ] },
   { title: "Pertidaksamaan", nodes: [
     M("pt-1", "pt-1", "Menyelesaikan"), L("pt-1", "pt-dasar", "Menyelesaikan"),
     M("pt-2", "pt-2", "Membalik Tanda"), L("pt-2", "pt-balik", "Membalik Tanda"),
+    BOSS("pt-boss"),
+  ] },
+  { title: "Persentase", nodes: [
+    M("ps-of", "ps-of", "Persen dari Bilangan"), L("ps-of", "ps-of", "Persen dari Bilangan"),
+    M("ps-which", "ps-which", "Persen & Keseluruhan"), L("ps-which", "ps-which", "Persen & Keseluruhan"),
+    M("ps-diskon", "ps-diskon", "Diskon"), L("ps-diskon", "ps-diskon", "Diskon"),
+    M("ps-untung", "ps-untung", "Untung & Rugi"), L("ps-untung", "ps-untung", "Untung & Rugi"),
+    BOSS("ps-boss"),
+  ] },
+  { title: "Keliling dan Luas", nodes: [
+    M("kl-dasar", "kl-dasar", "Persegi & Persegi Panjang"), L("kl-dasar", "kl-dasar", "Persegi & Persegi Panjang"),
+    M("kl-segitiga", "kl-segitiga", "Segitiga"), L("kl-segitiga", "kl-segitiga", "Segitiga"),
+    M("kl-jg-trap", "kl-jg-trap", "Jajar Genjang & Trapesium"), L("kl-jg-trap", "kl-jg-trap", "Jajar Genjang & Trapesium"),
+    M("kl-lanjut", "kl-lanjut", "Soal Lanjutan"), L("kl-lanjut", "kl-lanjut", "Soal Lanjutan"),
+    BOSS("kl-boss"),
+  ] },
+  { title: "Statistika", nodes: [
+    M("st-mean", "st-mean", "Rata-rata"), L("st-mean", "st-mean", "Rata-rata"),
+    M("st-modus", "st-modus", "Modus & Jangkauan"), L("st-modus", "st-modus", "Modus & Jangkauan"),
+    M("st-median", "st-median", "Median"), L("st-median", "st-median", "Median"),
+    M("st-lanjut", "st-lanjut", "Soal Lanjutan"), L("st-lanjut", "st-lanjut", "Rata-rata Lanjutan"),
+    BOSS("st-boss"),
   ] },
 ];
 const PATH = SECTIONS.flatMap((s) => s.nodes); // urutan terbuka: dari atas ke bawah
 const NODE_DX = [0, -46, -76, -46, 0, 46, 76, 46]; // zig-zag (px)
 
-// Progres disimpan di browser (localStorage); kalau diblokir, hanya tersimpan selama halaman terbuka
+// Progres: kalau sudah login disimpan di server per akun (Auth.progress = salinan di memori).
+// Kalau belum login (tamu), disimpan di browser (localStorage); kalau diblokir, hanya selama halaman terbuka.
 let memProg = {};
 function loadProg() {
+  if (Auth.user) return Auth.progress;
   try { return JSON.parse(localStorage.getItem("mq_progress") || "{}"); } catch (e) { return memProg; }
 }
-function saveProg(p) {
+function saveProg(p) {   // hanya untuk tamu
   memProg = p;
   try { localStorage.setItem("mq_progress", JSON.stringify(p)); } catch (e) { /* abaikan */ }
 }
-function markDone(id) { const p = loadProg(); p[id] = true; saveProg(p); }
+function markDone(id) {
+  if (Auth.user) return Auth.markDone(id);
+  const p = loadProg(); p[id] = true; saveProg(p);
+}
+function resetProg() { if (Auth.user) Auth.resetProgress(); else saveProg({}); }
+// Dipakai saat login: ambil progres tamu di perangkat ini (untuk digabung ke akun), lalu kosongkan
+function takeGuestProgress() {
+  let g = {};
+  try { g = JSON.parse(localStorage.getItem("mq_progress") || "{}"); } catch (e) { g = memProg; }
+  saveProg({});
+  return Object.keys(g).filter((k) => g[k] === true);
+}
 
 // done = selesai, current = langkah berikutnya, locked = belum terbuka
 function nodeStates() {
@@ -720,20 +1036,25 @@ function renderMap() {
     nodes.className = "path";
     sec.nodes.forEach((n, i) => {
       const state = st[k++];
-      const icon = state === "done" ? "node_selesai" : state === "locked" ? "node_kunci" : n.type === "materi" ? "node_materi" : "node_latihan";
+      const icon = state === "done" ? "node_selesai" : state === "locked" ? "node_kunci" : n.timed ? "node_waktu" : n.type === "materi" ? "node_materi" : "node_latihan";
       const w = document.createElement("div");
       w.className = `node-wrap ${state}`;
       w.style.setProperty("--dx", NODE_DX[i % NODE_DX.length]);
-      const kind = n.type === "materi" ? "Materi" : "Latihan soal";
+      const kind = n.type === "materi" ? "Materi" : n.timed ? "Review" : "Latihan soal";
+      const lbl = n.timed ? sec.title : n.label;   // Review diberi nama topiknya
       w.innerHTML =
         (state === "current" ? `<span class="start-bubble">MULAI</span>` : "") +
-        `<button class="node img-btn" type="button" style="--w:125" aria-label="${kind} ${esc(n.label)}${state === "locked" ? " (terkunci)" : ""}">` +
+        `<button class="node img-btn" type="button" style="--w:125" aria-label="${kind} ${esc(lbl)}${state === "locked" ? " (terkunci)" : ""}">` +
         `<img src="assets/${icon}.png" alt="" width="125" height="120"></button>` +
-        `<span class="node-label"><small>${kind}</small>${esc(n.label)}</span>`;
+        `<span class="node-label"><small>${kind}</small>${esc(lbl)}</span>`;
       w.querySelector("button").onclick = () => {
         if (state === "locked") return toast("🔒 Selesaikan langkah sebelumnya dulu");
+        rememberMapScroll();   // supaya saat kembali, posisi map sama seperti sebelum node dibuka
         if (n.type === "materi") showMateri(n);
-        else startTopic({ id: n.topic, title: `Latihan ${n.label}` }, { origin: "map", node: n });
+        else if (n.timed) {
+          toast("⏱️ Review! 20 detik per soal");
+          startTopic({ id: n.topic, title: `Review: ${sec.title}` }, { origin: "map", node: n, name: sec.title });
+        } else startTopic({ id: n.topic, title: `Latihan ${n.label}` }, { origin: "map", node: n, name: n.label });
       };
       nodes.appendChild(w);
     });
@@ -742,9 +1063,22 @@ function renderMap() {
   });
 }
 
+// Posisi scroll map disimpan saat sebuah langkah dibuka. Saat kembali ke map:
+// - progres tidak berubah (buka materi/latihan yang sudah selesai, atau kembali tanpa lulus) -> scroll kembali ke posisi semula
+// - ada langkah baru yang selesai -> scroll ke langkah berikutnya (perilaku lama)
+let mapScrollY = null, mapDoneAtLeave = 0;
+const doneCount = () => PATH.filter((n) => loadProg()[n.id]).length;
+function rememberMapScroll() { mapScrollY = window.scrollY; mapDoneAtLeave = doneCount(); }
+
 function showMap() {
   renderMap();
   show("map");
+  const y = mapScrollY;
+  mapScrollY = null;
+  if (y !== null && doneCount() === mapDoneAtLeave) {
+    requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" }));
+    return;
+  }
   const cur = document.querySelector(".node-wrap.current");
   if (cur) requestAnimationFrame(() => cur.scrollIntoView({ block: "center", behavior: "smooth" }));
   else window.scrollTo(0, 0);
@@ -881,6 +1215,133 @@ const MATERI = {
   },
 };
 
+// Materi untuk bagian Persentase, Keliling dan Luas, Statistika
+Object.assign(MATERI, {
+  "ps-of": {
+    title: "Materi: Persen dari Bilangan",
+    sections: [
+      { h: "Arti persen", p: "Persen berarti per seratus: p% = {p/100}.",
+        ex: ["25% = {25/100} = {1/4}", "50% = {1/2}"] },
+      { h: "Persen dari suatu bilangan", p: "Ubah persen jadi pecahan, lalu kalikan dengan bilangannya.",
+        ex: ["20% dari 150 = {20/100} × 150 = 30", "75% dari 80 = {75/100} × 80 = 60"] },
+    ],
+    tip: "Hafalkan: 10% = {1/10}, 25% = {1/4}, 50% = {1/2}, 75% = {3/4}.",
+  },
+  "ps-which": {
+    title: "Materi: Persen & Keseluruhan",
+    sections: [
+      { h: "Berapa persen?", p: "Persen = bagian ÷ keseluruhan × 100%.",
+        ex: ["15 dari 60 → {15/60} × 100% = 25%", "9 dari 20 → {9/20} × 100% = 45%"] },
+      { h: "Mencari keseluruhan", p: "Kalau p% dari suatu bilangan diketahui, bilangannya = bagian × 100 ÷ p.",
+        ex: ["30% dari suatu bilangan adalah 45 → 45 × 100 ÷ 30 = 150", "25% dari suatu bilangan adalah 12 → 12 × 100 ÷ 25 = 48"] },
+    ],
+    tip: "Cek jawabanmu: hitung p% dari hasilnya, harus kembali ke bagian yang diketahui.",
+  },
+  "ps-diskon": {
+    title: "Materi: Diskon",
+    sections: [
+      { h: "Potongan harga", p: "Potongan = persen diskon × harga awal.",
+        ex: ["Harga 80 ribu, diskon 25% → potongan = {25/100} × 80 = 20 ribu"] },
+      { h: "Harga yang dibayar", p: "Harga bayar = harga awal − potongan.",
+        ex: ["80 − 20 = 60 ribu rupiah"] },
+      { h: "Mencari harga awal", p: "Setelah diskon d%, kamu membayar (100 − d)% dari harga awal.",
+        ex: ["Diskon 20%, bayar 64 ribu → 80% dari harga awal = 64", "Harga awal = 64 × 100 ÷ 80 = 80 ribu"] },
+    ],
+    tip: "Diskon 20% artinya kamu membayar 80% dari harga awal.",
+  },
+  "ps-untung": {
+    title: "Materi: Untung & Rugi",
+    sections: [
+      { h: "Harga jual", p: "Untung: harga jual = harga beli + untung. Rugi: harga jual = harga beli − rugi.",
+        ex: ["Beli 200 ribu, untung 15% → untung 30 ribu → jual 230 ribu", "Beli 200 ribu, rugi 10% → rugi 20 ribu → jual 180 ribu"] },
+      { h: "Persen untung atau rugi", p: "Persen = selisih harga jual dan harga beli ÷ harga beli × 100%.",
+        ex: ["Beli 50, jual 60 → untung 10 → {10/50} × 100% = 20%", "Beli 50, jual 45 → rugi 5 → {5/50} × 100% = 10%"] },
+    ],
+    tip: "Persen untung dan rugi dihitung dari harga beli, bukan dari harga jual.",
+  },
+  "kl-dasar": {
+    title: "Materi: Persegi & Persegi Panjang",
+    sections: [
+      { h: "Persegi", p: "Luas = sisi × sisi. Keliling = 4 × sisi.",
+        ex: ["Sisi 6 cm → luas 6 × 6 = 36 cm²", "Sisi 6 cm → keliling 4 × 6 = 24 cm"] },
+      { h: "Persegi panjang", p: "Luas = panjang × lebar. Keliling = 2 × (panjang + lebar).",
+        ex: ["p = 9 m, l = 4 m → luas 9 × 4 = 36 m²", "p = 9 m, l = 4 m → keliling 2 × (9 + 4) = 26 m"] },
+    ],
+    tip: "Luas memakai satuan kuadrat (cm², m²), keliling memakai satuan biasa (cm, m).",
+  },
+  "kl-segitiga": {
+    title: "Materi: Segitiga",
+    sections: [
+      { h: "Luas segitiga", p: "Luas = {1/2} × alas × tinggi.",
+        ex: ["Alas 10 cm, tinggi 6 cm → {1/2} × 10 × 6 = 30 cm²"] },
+      { h: "Keliling segitiga", p: "Keliling = jumlah ketiga sisinya.",
+        ex: ["Sisi 5, 7, dan 9 cm → keliling = 5 + 7 + 9 = 21 cm"] },
+    ],
+    tip: "Tinggi harus tegak lurus dengan alas. Sisi miring hanya dipakai untuk keliling.",
+  },
+  "kl-jg-trap": {
+    title: "Materi: Jajar Genjang & Trapesium",
+    sections: [
+      { h: "Jajar genjang", p: "Luas = alas × tinggi. Sisi miringnya bukan tinggi.",
+        ex: ["Alas 12 cm, tinggi 5 cm → luas 12 × 5 = 60 cm²"] },
+      { h: "Trapesium", p: "Luas = {1/2} × (jumlah sisi sejajar) × tinggi.",
+        ex: ["Sisi sejajar 6 cm dan 10 cm, tinggi 4 cm → {1/2} × (6 + 10) × 4 = 32 cm²"] },
+    ],
+    tip: "Sisi sejajar trapesium adalah dua sisi yang tidak akan pernah bertemu.",
+  },
+  "kl-lanjut": {
+    title: "Materi: Soal Lanjutan",
+    sections: [
+      { h: "Mencari ukuran yang hilang", p: "Pakai rumus kebalikannya, misalnya lebar = luas ÷ panjang.",
+        ex: ["Luas 48 m², panjang 8 m → lebar = 48 ÷ 8 = 6 m", "Keliling persegi 36 cm → sisi = 36 ÷ 4 = 9 cm",
+             "Luas segitiga 30 cm², alas 10 cm → tinggi = 2 × 30 ÷ 10 = 6 cm"] },
+      { h: "Bangun yang dipotong", p: "Luas sisa = luas bangun besar − luas potongan. Kalau pojok persegi panjang dipotong, kelilingnya tidak berubah.",
+        ex: ["Persegi panjang 10 × 8 dipotong pojok 3 × 2 → luas sisa = 80 − 6 = 74"] },
+    ],
+    tip: "Gambar sketsa dulu supaya bagian yang dipotong terlihat jelas.",
+  },
+  "st-mean": {
+    title: "Materi: Rata-rata",
+    sections: [
+      { h: "Rumus rata-rata", p: "Rata-rata = jumlah semua data ÷ banyak data.",
+        ex: ["Data 6, 8, 7, 9, 10 → jumlah = 40, banyak = 5 → 40 ÷ 5 = 8"] },
+    ],
+    tip: "Rata-rata selalu berada di antara data terkecil dan data terbesar.",
+  },
+  "st-modus": {
+    title: "Materi: Modus & Jangkauan",
+    sections: [
+      { h: "Modus", p: "Modus = data yang paling sering muncul.",
+        ex: ["3, 5, 5, 7, 5, 8 → modus = 5"] },
+      { h: "Jangkauan", p: "Jangkauan = data terbesar − data terkecil.",
+        ex: ["4, 9, 2, 12, 7 → 12 − 2 = 10"] },
+    ],
+    tip: "Kalau semua data muncul sama sering, datanya tidak punya modus.",
+  },
+  "st-median": {
+    title: "Materi: Median",
+    sections: [
+      { h: "Urutkan dulu", p: "Median = data tengah setelah diurutkan dari kecil ke besar.",
+        ex: ["7, 3, 9, 5, 1 → 1, 3, 5, 7, 9 → median = 5"] },
+      { h: "Banyak data genap", p: "Median = rata-rata dua data yang ada di tengah.",
+        ex: ["2, 4, 6, 10 → (4 + 6) ÷ 2 = 5"] },
+    ],
+    tip: "Lupa mengurutkan data adalah kesalahan paling sering pada soal median.",
+  },
+  "st-lanjut": {
+    title: "Materi: Rata-rata Lanjutan",
+    sections: [
+      { h: "Mencari nilai yang hilang", p: "Jumlah data = rata-rata × banyak data. Kurangkan nilai yang sudah diketahui.",
+        ex: ["Rata-rata 4 nilai = 80, tiga nilainya 70, 85, 90 → jumlah = 320 → nilai keempat = 320 − 245 = 75"] },
+      { h: "Rata-rata berubah", p: "Hitung jumlah sebelum dan sesudah, selisihnya adalah nilai yang ditambahkan.",
+        ex: ["Rata-rata 4 nilai = 70, setelah ditambah 1 nilai rata-ratanya 72 → 5 × 72 − 4 × 70 = 360 − 280 = 80"] },
+      { h: "Rata-rata gabungan", p: "Gabungan = (jumlah kelompok 1 + jumlah kelompok 2) ÷ banyak seluruh data.",
+        ex: ["5 siswa rata-rata 80 dan 5 siswa rata-rata 90 → (400 + 450) ÷ 10 = 85"] },
+    ],
+    tip: "Jangan merata-ratakan dua rata-rata begitu saja kalau banyak datanya berbeda.",
+  },
+});
+
 // Tiap materi operasi ditutup dengan cara mencari bilangan yang hilang (soal "5 + ? = 3")
 MATERI.tambah.sections.push({ h: "Mencari bilangan yang hilang", p: "Kalau ada ? dalam penjumlahan, pakai pengurangan.",
   ex: ["? + 4 = 9 → ? = 9 − 4 = 5", "5 + ? = 3 → ? = 3 − 5 = −2"] });
@@ -894,7 +1355,7 @@ MATERI.bagi.sections.push({ h: "Mencari bilangan yang hilang", p: "? ÷ b = c be
 function showMateri(node) {
   const m = MATERI[node.materi];
   S.materiNode = node;
-  $("materi-title").innerHTML = `<span class="prompt-in">${esc(m.title)}</span>`;
+  $("materi-title").textContent = m.title.replace(/^Materi:\s*/, "");   // header cukup nama materinya
   $("materi-body").innerHTML =
     m.sections.map((s) =>
       `<section class="m-sec"><h3>${esc(s.h)}</h3>` + (s.p ? `<p>${rich(s.p)}</p>` : "") +
@@ -903,7 +1364,7 @@ function showMateri(node) {
   $("materi-done").textContent = loadProg()[node.id] ? "Kembali" : "Selesai";
   show("materi");
   window.scrollTo(0, 0);
-  fitText($("materi-title"));
+  fitOneLine($("materi-title"));
 }
 
 $("materi-back").onclick = showMap;
@@ -916,20 +1377,100 @@ $("materi-done").onclick = () => {
 
 // ---------- navigasi & akun ----------
 function renderAkun() {
-  const done = PATH.filter((n) => loadProg()[n.id]).length;
-  $("akun-info").textContent = `Progres Map Belajar: ${done} dari ${PATH.length} langkah selesai.`;
+  $("akun-info").textContent = `Progres Map Belajar: ${doneCount()} dari ${PATH.length} langkah selesai.`;
+  Auth.render();
 }
+const currentTab = () => NAV_SCREENS.find((k) => !$(k).classList.contains("hidden"));
 document.querySelectorAll(".nav-btn").forEach((b) => {
   b.onclick = () => {
-    const go = b.dataset.go;
-    if (go === "map") showMap();
-    else if (go === "akun") { renderAkun(); show("akun"); window.scrollTo(0, 0); }
-    else { show("home"); window.scrollTo(0, 0); }
+    const go = b.dataset.go, from = currentTab();
+    if (from && from !== go) tabScroll[from] = { y: window.scrollY, done: doneCount() };   // ingat posisi tab yang ditinggalkan
+    const saved = from !== go ? tabScroll[go] : null;                                      // klik tab yang sama = ke atas / langkah berikutnya
+    if (go === "map") {
+      if (saved && saved.done === doneCount()) { mapScrollY = saved.y; mapDoneAtLeave = saved.done; }
+      else mapScrollY = null;                       // belum pernah dibuka / progres berubah: ke langkah berikutnya
+      showMap();
+    } else {
+      if (go === "akun") renderAkun();
+      if (go === "quest" && window.Quests) { Quests.bukaBulanIni(); Quests.render(); }
+      if (go === "rank") renderRank();
+      show(["akun", "quest", "rank"].includes(go) ? go : "home");
+      if (saved) restoreScroll(saved.y); else window.scrollTo(0, 0);
+    }
   };
 });
-$("btn-reset").onclick = () => {
-  if (confirm("Hapus semua progres Map Belajar?")) { saveProg({}); renderAkun(); toast("Progres direset"); }
-};
+// ---------- peringkat (leaderboard akun terdaftar; poin dihitung server, permanen) ----------
+async function renderRank() {
+  const box = $("rank-isi"), sub = $("rank-sub");
+  box.innerHTML = '<p class="rank-info">Memuat peringkat…</p>';
+  let lb;
+  try {
+    lb = await api("/api/leaderboard");
+  } catch (e) {
+    box.innerHTML = '<p class="rank-info">Gagal memuat peringkat. Pastikan server berjalan.</p>';
+    return;
+  }
+  const me = lb.me;
+  if (Auth.user && me && me.rank) {
+    Auth.user.points = me.points;
+    sub.innerHTML = `Poinmu <b>${me.points}</b> · Peringkat <b>#${me.rank}</b> dari ${lb.total} pemain`;
+  } else if (Auth.user) {
+    sub.textContent = "Kamu belum punya poin, jadi belum masuk peringkat. Jawab soal dengan benar untuk mulai mengumpulkan poin!";
+  } else {
+    sub.textContent = "Semua akun terdaftar bersaing di sini. Poin terbanyak ada di paling atas.";
+  }
+  let html = "";
+  if (!Auth.user) {
+    html += '<div class="rank-guest"><p>Kamu masuk sebagai Guest, jadi belum ikut peringkat. Masuk dengan akunmu untuk mengumpulkan poin!</p>' +
+      '<button id="rank-login" class="primary wide" type="button">Masuk / Daftar</button></div>';
+  }
+  if (!lb.top.length) {
+    html += '<p class="rank-info">Belum ada yang punya poin. Jadilah yang pertama!</p>';
+  } else {
+    html += '<ol class="rank-list">' + lb.top.map((r) =>
+      `<li class="rank-row r${r.rank <= 3 ? r.rank : ""}${r.me ? " me" : ""}">` +
+      `<span class="rank-no">${r.rank <= 3 ? ["🥇", "🥈", "🥉"][r.rank - 1] : r.rank}</span>` +
+      `<span class="rank-av" aria-hidden="true">${esc((r.name || "?").trim().charAt(0))}</span>` +
+      `<span class="rank-name">${esc(r.name)}${r.me ? " <small>(kamu)</small>" : ""}</span>` +
+      `<span class="rank-pts">${r.points} <small>poin</small></span></li>`).join("") + "</ol>";
+    if (me && me.rank && !lb.top.some((r) => r.me)) {
+      html += '<p class="rank-gap">⋮</p><ol class="rank-list" start="' + me.rank + '">' +
+        `<li class="rank-row me"><span class="rank-no">${me.rank}</span><span class="rank-av" aria-hidden="true">${esc((me.name || "?").trim().charAt(0))}</span>` +
+        `<span class="rank-name">${esc(me.name)} <small>(kamu)</small></span><span class="rank-pts">${me.points} <small>poin</small></span></li></ol>`;
+    }
+  }
+  box.innerHTML = html;
+  const bl = $("rank-login");
+  if (bl) bl.onclick = () => Auth.openAuth("akun", "login");
+}
 
-window.addEventListener("resize", () => { if (!$("materi").classList.contains("hidden")) fitText($("materi-title")); });
+async function confirmReset() {
+  if (Auth.user) {
+    if (!confirm("Hapus semua progres dan riwayat latihan di akunmu? Akunnya tetap ada.")) return;
+    await Auth.resetData();
+    toast("Data dihapus");
+  } else {
+    if (!confirm("Hapus semua progres Map Belajar di perangkat ini?")) return;
+    resetProg();
+    toast("Progres dihapus");
+  }
+  renderAkun();
+}
+$("btn-reset").onclick = confirmReset;
+$("btn-reset-guest").onclick = confirmReset;
+
 showMap();
+
+// Data akun datang dari server setelah halaman terbuka; tampilkan ulang layar yang sedang aktif
+Auth.onChange = () => {
+  if (window.GameStore) GameStore.pindah(Auth.user ? Auth.user.id : null);   // koin/streak/quest milik akun yang login
+  if (!$("map").classList.contains("hidden")) { mapScrollY = null; showMap(); }
+  if (!$("akun").classList.contains("hidden")) renderAkun();
+};
+// Layar pertama: sudah login / pernah pilih Guest -> Map Belajar; selain itu tampilan awal
+Auth.init().then(() => {
+  if (window.GameStore) GameStore.pindah(Auth.user ? Auth.user.id : null);
+  if (Auth.user || Auth.isGuest()) showMap(); else show("welcome");
+  document.body.classList.remove("booting");
+});
+setTimeout(() => document.body.classList.remove("booting"), 3000);   // jaga-jaga kalau server lambat

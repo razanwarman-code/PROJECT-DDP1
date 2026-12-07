@@ -11,6 +11,7 @@ from http.server import ThreadingHTTPServer
 
 import generator as g
 import minigame_soal as mg
+import test_generator  # oracle topik baru (persentase, keliling-luas, statistika)
 
 
 def nilai_opsi(teks):
@@ -37,6 +38,7 @@ def kunci_ulang(meta):
 
 class MinigameSoalTests(unittest.TestCase):
     def test_semua_topik_banyak_seed(self):
+        oracle = test_generator.GeneratorTests()
         for topic in g.TOPICS:
             for seed in range(200):
                 qs = mg.buat_soal_minigame(topic, 10, random.Random(seed))
@@ -45,7 +47,7 @@ class MinigameSoalTests(unittest.TestCase):
                 for i, q in enumerate(qs):
                     tag = f"{topic}/seed{seed}/#{i}: {q['prompt']}"
                     self.assertEqual(q["type"], "choice", tag)
-                    if not g.TOPICS[topic].get("hidden"):   # topik yang tampil di mini-game: soal pendek
+                    if not g.TOPICS[topic].get("hidden") and topic not in mg.TOPIK_SOAL_CERITA:   # topik yang tampil di mini-game: soal pendek
                         self.assertLessEqual(len(q["prompt"]), mg.PANJANG_MAKS, tag)
                     opsi = q["options"]
                     self.assertEqual(len(opsi), 4, tag)
@@ -59,7 +61,12 @@ class MinigameSoalTests(unittest.TestCase):
 
                     if q["meta"]["asal"] == "input":
                         nilai = [nilai_opsi(o) for o in opsi]
-                        kunci = kunci_ulang(q["meta"])
+                        if q["meta"].get("kind") in ("pct", "geo", "stat"):
+                            # oracle dari test_generator memeriksa kunci dengan substitusi balik
+                            kunci = nilai[q["answer"]]
+                            getattr(oracle, "oracle_" + q["meta"]["kind"])(tag, q["meta"], kunci)
+                        else:
+                            kunci = kunci_ulang(q["meta"])
                         self.assertEqual(nilai[q["answer"]], kunci, f"{tag}: kunci salah")
                         self.assertEqual(len(set(nilai)), 4, f"{tag}: ada pengecoh yang senilai {opsi}")
                         if topic not in mg.TOPIK_BOLEH_NEGATIF and kunci >= 0:

@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buatRewards, selisihHari, kunciHari, ATURAN } = require('../static/rewards.js');
+const wib = (y, m0, d, h = 0, mi = 0) => new Date(Date.UTC(y, m0, d, h, mi) - 7 * 3600000);   // jam dinding WIB (UTC+7), tidak tergantung zona waktu perangkat
 
 function storageMemori(awal) {
   const data = Object.assign({}, awal);
@@ -16,10 +17,10 @@ function storageMemori(awal) {
 
 // Jam palsu supaya tanggal bisa diatur di test.
 function jam(tahun, bulan, tanggal, jamKe = 10) {
-  let t = new Date(tahun, bulan - 1, tanggal, jamKe);
+  let t = wib(tahun, bulan - 1, tanggal, jamKe);
   return {
     sekarang: () => new Date(t.getTime()),
-    ke(tahunB, bulanB, tanggalB, jamB = 10) { t = new Date(tahunB, bulanB - 1, tanggalB, jamB); },
+    ke(tahunB, bulanB, tanggalB, jamB = 10) { t = wib(tahunB, bulanB - 1, tanggalB, jamB); },
   };
 }
 
@@ -41,9 +42,9 @@ test('selisihHari menghitung antar bulan dan tahun', () => {
   assert.equal(selisihHari('2026-03-10', '2026-03-08'), -2);
 });
 
-test('kunciHari memakai tanggal lokal', () => {
-  assert.equal(kunciHari(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
-  assert.equal(kunciHari(new Date(2026, 0, 6, 0, 1)), '2026-01-06');
+test('kunciHari memakai tanggal WIB', () => {
+  assert.equal(kunciHari(wib(2026, 0, 5, 23, 59)), '2026-01-05');
+  assert.equal(kunciHari(wib(2026, 0, 6, 0, 1)), '2026-01-06');
 });
 
 // ---------------- Koin dan jawaban ----------------
@@ -331,4 +332,60 @@ test('mainHariIni dan hariBaru untuk api streak', () => {
   assert.equal(b.hariBaru, true);
   assert.equal(b.streak, 2);
   assert.equal(r.getState().mainHariIni, true);
+});
+
+// ---------------------------------------------------------------- koin: buka materi bonus & bonus usaha
+test('buka materi bonus: koin berkurang, terbuka permanen, membeli lagi gratis', () => {
+  const { r } = baru();
+  r.addCoins(70);
+  const hasil = r.buka('perkalian-cepat', 30);
+  assert.deepEqual(hasil, { ok: true, sudah: false });
+  assert.equal(r.getState().koin, 40);
+  assert.equal(r.getState().koinDipakai, 30);
+  assert.equal(r.sudahBuka('perkalian-cepat'), true);
+  assert.deepEqual(r.buka('perkalian-cepat', 30), { ok: true, sudah: true });   // tidak dipotong dua kali
+  assert.equal(r.getState().koin, 40);
+});
+
+test('buka materi bonus: koin kurang -> ditolak dan koin tidak berubah', () => {
+  const { r } = baru();
+  r.addCoins(20);
+  assert.deepEqual(r.buka('fpb-kpk', 100), { ok: false, kurang: 80 });
+  assert.equal(r.getState().koin, 20);
+  assert.equal(r.sudahBuka('fpb-kpk'), false);
+  assert.deepEqual(r.buka('', 10), { ok: false, kurang: 0 });
+});
+
+test('materi yang sudah dibuka tersimpan setelah dimuat ulang', () => {
+  const { r, storage, waktu } = baru();
+  r.addCoins(60);
+  r.buka('pola-bilangan', 60);
+  const r2 = buatRewards({ storage, sekarang: waktu.sekarang });
+  assert.equal(r2.sudahBuka('pola-bilangan'), true);
+  assert.equal(r2.getState().koin, 0);
+});
+
+test('data terbuka yang rusak tidak membuat crash', () => {
+  const storage = storageMemori({ rewards: JSON.stringify({ koin: 5, terbuka: { a: 1, ['x'.repeat(80)]: 'z', ok: '2026-01-01' } }) });
+  const r = buatRewards({ storage });
+  assert.equal(r.sudahBuka('a'), false);
+  assert.equal(r.sudahBuka('ok'), true);
+  assert.equal(r.getState().koin, 5);
+});
+
+test('bonus selesai kuis: hanya kalau dikerjakan sampai habis dan cukup panjang', () => {
+  const { r } = baru();
+  assert.equal(r.onKuisSelesai({ dijawab: 10, total: 10 }).koin, ATURAN.bonusSelesaiKuis);
+  assert.equal(r.getState().koin, ATURAN.bonusSelesaiKuis);
+  assert.equal(r.onKuisSelesai({ dijawab: 4, total: 10 }).koin, 0);                    // belum selesai
+  assert.equal(r.onKuisSelesai({ dijawab: 10, total: 10, gameOver: true }).koin, 0);   // nyawa habis
+  assert.equal(r.onKuisSelesai({ dijawab: 3, total: 3 }).koin, 0);                     // terlalu pendek
+  assert.equal(r.onKuisSelesai(null).koin, 0);
+});
+
+test('koin perbaikan sama dengan koin jawaban benar (tidak menguntungkan salah dulu)', () => {
+  const { r } = baru();
+  assert.equal(r.onPerbaikan(3).koin, 3 * ATURAN.koinPerBenar);
+  assert.equal(r.onPerbaikan(0).koin, 0);
+  assert.equal(r.onPerbaikan(-5).koin, 0);
 });

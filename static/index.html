@@ -3,64 +3,171 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Latihan Matematika</title>
-  <link rel="stylesheet" href="style.css?v=22">
+  <title>Hitungo</title>
+  <!-- Ikon tab browser: taruh gambar PNG persegi (disarankan 512x512) bernama favicon.png di folder static/ -->
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="style.css?v=40">
 </head>
-<body>
+<body class="booting">
   <main class="card plain is-map">
 
     <!-- Map Belajar (halaman utama) -->
     <section id="map" class="screen">
-      <!-- Streak harian: api menyala kalau hari ini sudah main (rewards.js) -->
-      <div class="map-streak" data-rewards-widget="streak" data-rewards-opsi="label pesan besar"></div>
       <div id="path"></div>
     </section>
 
     <!-- Practice Mode: pilih topik -->
     <section id="home" class="screen hidden">
       <h1>Practice Mode</h1>
-      <p class="sub">Pilih topik, lalu kerjakan 10 soal.</p>
-      <!-- Streak harian: api menyala kalau hari ini sudah main (rewards.js) -->
-      <div class="home-streak" data-rewards-widget="streak" data-rewards-opsi="label pesan besar"></div>
+      <p class="sub">Pilih topik, jumlah soal, dan tingkat kesulitan, lalu tekan Mulai.</p>
       <div id="topics" class="topics">Memuat topik…</div>
+
+      <!-- Pengaturan sebelum mulai: papan kayu + baris cokelat -->
+      <div class="setup">
+        <div class="set-board">
+          <div class="cog" aria-hidden="true">
+            <img class="cog-shadow" src="assets/cog_bayangan.png" alt="" width="108" height="108">
+            <img class="cog-img" src="assets/cog.png" alt="" width="108" height="108">
+          </div>
+          <div class="set-in">
+            <h2 class="set-title">Pengaturan</h2>
+
+            <div id="count-field" class="set-row field">
+              <label for="count" class="set-label">Jumlah Soal</label>
+              <div class="stepper">
+                <button type="button" class="img-btn step" data-field="count" data-d="-1" aria-label="Kurangi jumlah soal"><img src="assets/btn_minus.png" alt="" width="63" height="63"></button>
+                <div class="numbox"><input id="count" type="text" inputmode="numeric" autocomplete="off" maxlength="3" value="10" placeholder="1-100" aria-describedby="count-hint"></div>
+                <button type="button" class="img-btn step" data-field="count" data-d="1" aria-label="Tambah jumlah soal"><img src="assets/btn_plus.png" alt="" width="63" height="63"></button>
+              </div>
+              <p id="count-hint" class="f-hint" role="alert"></p>
+            </div>
+
+            <div class="set-row field diff-row">
+              <span id="diff-label" class="set-label">Tingkat Kesulitan</span>
+              <div id="difficulty" class="diff" role="radiogroup" aria-labelledby="diff-label">
+                <button type="button" class="img-btn diff-btn" role="radio" aria-checked="false" data-level="easy" aria-label="Easy">
+                  <img class="d-off" src="assets/diff_easy_off.png" alt="" width="147" height="57"><img class="d-on" src="assets/diff_easy.png" alt="" width="147" height="57"></button>
+                <button type="button" class="img-btn diff-btn active" role="radio" aria-checked="true" data-level="normal" aria-label="Normal">
+                  <img class="d-off" src="assets/diff_normal_off.png" alt="" width="147" height="57"><img class="d-on" src="assets/diff_normal.png" alt="" width="147" height="57"></button>
+                <button type="button" class="img-btn diff-btn" role="radio" aria-checked="false" data-level="hard" aria-label="Hard">
+                  <img class="d-off" src="assets/diff_hard_off.png" alt="" width="147" height="57"><img class="d-on" src="assets/diff_hard.png" alt="" width="147" height="57"></button>
+              </div>
+            </div>
+
+            <div id="time-field" class="set-row field">
+              <label for="time" class="set-label">Waktu per Soal (detik)</label>
+              <div class="stepper">
+                <button type="button" class="img-btn step" data-field="time" data-d="-1" aria-label="Kurangi waktu"><img src="assets/btn_minus.png" alt="" width="63" height="63"></button>
+                <div class="numbox"><input id="time" type="text" inputmode="numeric" autocomplete="off" maxlength="2" value="20" placeholder="1-30" aria-describedby="time-hint"></div>
+                <button type="button" class="img-btn step" data-field="time" data-d="1" aria-label="Tambah waktu"><img src="assets/btn_plus.png" alt="" width="63" height="63"></button>
+              </div>
+              <p id="time-hint" class="f-hint" role="alert"></p>
+            </div>
+
+            <div id="lives-field" class="set-row field">
+              <label for="lives" class="set-label">Nyawa</label>
+              <div class="stepper">
+                <button type="button" class="img-btn step" data-field="lives" data-d="-1" aria-label="Kurangi nyawa"><img src="assets/btn_minus.png" alt="" width="63" height="63"></button>
+                <div class="numbox"><input id="lives" type="text" inputmode="numeric" autocomplete="off" maxlength="2" value="3" placeholder="1-10" aria-describedby="lives-hint"></div>
+                <button type="button" class="img-btn step" data-field="lives" data-d="1" aria-label="Tambah nyawa"><img src="assets/btn_plus.png" alt="" width="63" height="63"></button>
+              </div>
+              <p id="lives-hint" class="f-hint" role="alert"></p>
+            </div>
+
+            <div class="set-start">
+              <button id="btn-start" class="img-btn start-btn" type="button" disabled><img src="assets/btn_mulai.png" alt="Mulai" width="657" height="77"></button>
+            </div>
+          </div>
+          <p id="start-hint" class="start-hint">Pilih topik dulu ya</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tampilan awal (belum login & belum pilih Guest) -->
+    <section id="welcome" class="screen hidden">
+      <img class="logo" src="assets/logo.png" alt="HiTUnGO" width="388" height="157">
+      <p class="welcome-text">Selamat datang kembali!</p>
+      <div class="auth-stack">
+        <button id="w-login" class="primary wide" type="button">Masuk</button>
+        <button id="w-guest" class="primary wide white" type="button">Masuk sebagai Guest</button>
+      </div>
+    </section>
+
+    <!-- Login / daftar / verifikasi / lupa & reset password -->
+    <section id="auth" class="screen hidden">
+      <img class="logo" src="assets/logo.png" alt="HiTUnGO" width="388" height="157">
+      <form id="akun-form" class="auth-panel" novalidate autocomplete="on">
+        <h2 id="form-title" class="akun-welcome"></h2>
+        <p id="form-lead" class="akun-lead"></p>
+        <div class="af" data-f="name"><label for="f-name">Nama</label><input id="f-name" type="text" maxlength="40" autocomplete="name" placeholder="Nama panggilanmu"></div>
+        <div class="af" data-f="email"><label for="f-email">Email</label><input id="f-email" type="email" maxlength="254" autocomplete="email" inputmode="email" placeholder="Email kamu"></div>
+        <div class="af" data-f="code"><label for="f-code">Kode dari email</label><input id="f-code" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6 angka" class="code-input"></div>
+        <div class="af" data-f="password">
+          <div class="lbl-row"><label for="f-password" id="l-password">Password</label><button id="forgot-link" class="text-link small" type="button">Lupa password?</button></div>
+          <div class="pw-wrap"><input id="f-password" type="password" maxlength="128" autocomplete="current-password" placeholder="Password">
+            <button id="pw-toggle" class="eye" type="button" aria-label="Tampilkan password">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg>
+            </button></div>
+        </div>
+        <p id="form-msg" class="form-msg" role="alert"></p>
+        <button id="form-submit" class="primary wide" type="submit"></button>
+        <div id="g-wrap" class="g-wrap hidden"><div class="or-line"><span>atau</span></div><div id="g-btn" class="g-btn"></div></div>
+        <div id="form-links" class="form-links"></div>
+      </form>
+      <button id="form-back" class="text-link back" type="button">← Kembali</button>
+    </section>
+
+    <!-- Quest: harian, streak, bulanan, kalender (quests.js) -->
+    <section id="quest" class="screen hidden">
+      <h1>Quest</h1>
+      <div class="home-streak" data-rewards-widget="koin streak" data-rewards-opsi="label pesan besar"></div>
+      <div id="quest-isi"></div>
+    </section>
+
+    <!-- Peringkat (leaderboard akun terdaftar) -->
+    <section id="rank" class="screen hidden">
+      <h1>Peringkat</h1>
+      <p id="rank-sub" class="sub"></p>
+      <div id="rank-isi" class="rank-isi"></div>
     </section>
 
     <!-- Akun -->
     <section id="akun" class="screen hidden">
       <h1>Akun Saya</h1>
       <div class="akun-card">
-        <p id="akun-info"></p>
-        <button id="btn-reset" class="pill pill-wrong" type="button">Reset progres belajar</button>
+
+        <!-- Guest -->
+        <div id="akun-guest">
+          <p class="akun-lead guest-text">Anda masuk sebagai Guest,<br>login untuk menyimpan progres!</p>
+          <button id="btn-login" class="primary wide" type="button">Masuk</button>
+          <button id="btn-reset-guest" class="text-link small muted" type="button">Hapus progres di perangkat ini</button>
+        </div>
+
+        <!-- Sudah login -->
+        <div id="akun-user" class="hidden">
+          <div class="user-row">
+            <div class="avatar" aria-hidden="true"><span id="user-initial">?</span></div>
+            <div class="user-id"><b id="user-name"></b><span id="user-email"></span></div>
+          </div>
+          <p id="akun-info" class="akun-info"></p>
+          <div id="user-stats" class="stats"></div>
+          <div id="user-history" class="history"></div>
+          <button id="btn-logout" class="primary wide white red" type="button">Log Out</button>
+          <button id="btn-reset" class="danger-btn" type="button">Hapus data</button>
+        </div>
+
       </div>
     </section>
 
     <!-- Materi -->
     <section id="materi" class="screen hidden">
-      <div class="quiz-head materi-head">
-        <button id="materi-back" class="img-btn back-btn" type="button" aria-label="Kembali ke map"><img src="assets/btn_back.png" alt="" width="68" height="72"></button>
-      </div>
-      <div class="board">
-        <img src="assets/papan_soal.png" alt="" width="757" height="159">
-        <div id="materi-title" class="prompt"></div>
-      </div>
       <article id="materi-body" class="materi-card"></article>
       <div class="actions materi-actions"><button id="materi-done" class="primary" type="button">Selesai</button></div>
     </section>
 
     <!-- Layar 2: mengerjakan soal -->
     <section id="quiz" class="screen hidden">
-      <header class="quiz-head">
-        <button id="btn-back" class="img-btn back-btn" type="button" aria-label="Kembali ke menu"><img src="assets/btn_back.png" alt="" width="68" height="72"></button>
-        <span id="topic-title" class="topic-name"></span>
-        <span id="progress-text" class="progress-text"></span>
-      </header>
-      <div class="bar"><div id="bar-fill"></div></div>
-
-      <!-- Nyawa (salah 3 kali -> langsung ke hasil) dan streak harian -->
-      <div class="status-row">
-        <div id="lives" class="lives" role="img" aria-label="Nyawa 3 dari 3"></div>
-        <div class="quiz-daily" data-rewards-widget="streak" data-rewards-opsi="label"></div>
-      </div>
+      <div id="hearts" class="hearts hidden" role="img" aria-label="Nyawa"></div>
 
       <div id="timer" class="timer" role="timer" aria-label="Sisa waktu">
         <div class="timer-body"></div>
@@ -98,8 +205,9 @@
       <div class="paper-wrap">
         <div class="paper">
           <h1 class="paper-title">Hasilmu...</h1>
-          <p id="result-note" class="result-note hidden"></p>
           <p id="pass-msg" class="pass-msg hidden"></p>
+          <p id="bonus-msg" class="pass-msg bonus-msg hidden"></p>
+          <p id="pts-msg" class="pass-msg bonus-msg hidden"></p>
 
           <div class="paper-row">
             <div id="ring" class="ring" role="img" aria-label="Skor">
@@ -111,6 +219,8 @@
               <div class="rb rb-skip" style="--w:360"><img src="assets/tidak_terjawab.png" alt="" width="360" height="62"><span id="rb-skip">0 Tidak Terjawab</span></div>
             </div>
           </div>
+
+          <div class="repair-wrap"><button id="btn-repair" class="repair-btn hidden" type="button">Ulangi soal yang salah</button></div>
 
           <div class="paper-actions">
             <button id="btn-retry" class="img-btn tilt-a" type="button" style="--w:412"><img src="assets/coba_lagi.png" alt="Coba lagi" width="412" height="124"></button>
@@ -128,6 +238,25 @@
     </section>
 
   </main>
+  <!-- Header layar materi & latihan: menempel di atas layar, terpisah dari kartu -->
+  <header id="materi-bar" class="topbar hidden">
+    <div class="tb-in">
+      <button id="materi-back" class="img-btn back-btn" type="button" aria-label="Kembali ke map"><img src="assets/btn_back.png" alt="" width="68" height="72"></button>
+      <div class="tb-title"><span id="materi-title" class="tb-name"></span></div>
+    </div>
+  </header>
+  <header id="quiz-bar" class="topbar hidden">
+    <div class="tb-in">
+      <button id="btn-back" class="img-btn back-btn" type="button" aria-label="Kembali"><img src="assets/btn_back.png" alt="" width="68" height="72"></button>
+      <div class="tb-title">
+        <small id="topic-kind" class="tb-kind">Latihan</small>
+        <span id="topic-title" class="tb-name"></span>
+        <img id="topic-diff" class="tb-diff hidden" src="assets/diff_normal.png" alt="" width="147" height="57">
+      </div>
+      <span id="progress-text" class="tb-progress" aria-label="Nomor soal"></span>
+    </div>
+    <div class="tb-bar"><div id="bar-fill"></div></div>
+  </header>
   <nav id="nav" class="app-nav hidden" aria-label="Menu utama">
     <button class="nav-btn" type="button" data-go="map">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a8 8 0 0 0-8 8c0 6 8 17 8 17s8-11 8-17a8 8 0 0 0-8-8z"/><circle cx="16" cy="11" r="3"/></svg>
@@ -135,13 +264,34 @@
     <button class="nav-btn" type="button" data-go="home">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 27l2-7L22 5l5 5L12 25z"/><path d="M19 8l5 5"/></svg>
       <span>Practice</span></button>
+    <button class="nav-btn" type="button" data-go="quest">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="13" width="24" height="15" rx="3"/><path d="M4 17a3 3 0 0 1 3-3h18a3 3 0 0 1 3 3v2H4z"/><rect x="14" y="17" width="4" height="6" rx="1"/><path d="M16 4v4M10 6l1.5 3M22 6l-1.5 3"/></svg>
+      <span>Quest</span></button>
+    <button class="nav-btn" type="button" data-go="rank">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 5h14v8a7 7 0 0 1-14 0z"/><path d="M9 8H4v2a5 5 0 0 0 5 5M23 8h5v2a5 5 0 0 1-5 5"/><path d="M16 20v5M10 28h12"/></svg>
+      <span>Peringkat</span></button>
     <button class="nav-btn" type="button" data-go="akun">
       <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="11" r="5"/><path d="M5 28c1-6 6-9 11-9s10 3 11 9"/></svg>
       <span>Akun Saya</span></button>
   </nav>
   <div id="toast" class="toast hidden" role="status"></div>
+  <!-- Dialog beli materi bonus -->
+  <div id="buy" class="buy-latar hidden" role="dialog" aria-modal="true" aria-labelledby="buy-judul">
+    <div class="buy-box">
+      <h2 id="buy-judul"></h2>
+      <p id="buy-teks"></p>
+      <div class="buy-aksi">
+        <button id="buy-batal" class="buy-btn" type="button">Nanti dulu</button>
+        <button id="buy-ok" class="buy-btn buy-utama" type="button">Buka</button>
+      </div>
+    </div>
+  </div>
+  <script src="auth.js?v=4"></script>
+  <script src="gamestore.js?v=1"></script>
   <script src="sound.js?v=16"></script>
-  <script src="rewards.js?v=18"></script>
-  <script src="app.js?v=22"></script>
+  <script src="rewards.js?v=20"></script>
+  <script src="quests.js?v=4"></script>
+  <script src="mascot.js?v=1"></script>
+  <script src="app.js?v=39"></script>
 </body>
 </html>
