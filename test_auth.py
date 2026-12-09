@@ -1,4 +1,5 @@
 """Test akun: python3 -m unittest -v test_auth"""
+import json
 import os
 import socketserver
 import tempfile
@@ -121,6 +122,27 @@ class AuthCase(unittest.TestCase):
         self.assertEqual(auth.me_payload(u2)["stats"]["sessions"], 0)
         auth.reset_progress(u1["id"])
         self.assertEqual(auth.get_progress(u1["id"]), [])
+
+    def test_reset_data_also_clears_game_and_points(self):
+        u = auth.user_from_token(self.signup())
+        other = auth.user_from_token(self.signup("c@d.co"))
+        quests = json.dumps({"poin": {"2026-12": 20}})
+        for who in (u, other):
+            auth.add_progress(who["id"], ["bb-materi"])
+            auth.add_history(who["id"], "Pecahan", "normal", "practice", 7, 10)
+            auth.set_game(who["id"], {"rewards": json.dumps({"koin": 50}), "quests": quests})
+        self.assertEqual(auth.me_payload(u)["user"]["points"], 20)
+        auth.reset_data(u["id"])
+        self.assertEqual(auth.get_progress(u["id"]), [])
+        self.assertEqual(auth.me_payload(u)["stats"]["sessions"], 0)
+        self.assertIsNone(auth.get_game(u["id"]))                  # koin, streak, quest kembali ke 0
+        self.assertEqual(auth.me_payload(u)["user"]["points"], 0)  # poin peringkat ikut 0
+        # setelah reset, poin quest bisa dikumpulkan lagi dari awal
+        auth.set_game(u["id"], {"quests": json.dumps({"poin": {"2026-12": 5}})})
+        self.assertEqual(auth.me_payload(u)["user"]["points"], 5)
+        # akun lain tidak tersentuh
+        self.assertIsNotNone(auth.get_game(other["id"]))
+        self.assertEqual(auth.me_payload(other)["user"]["points"], 20)
 
     def test_bad_progress_and_history_rejected(self):
         u = auth.user_from_token(self.signup())

@@ -962,6 +962,97 @@ def q_statistics(rng, level):
 
 
 # ---------------------------------------------------------------- registry
+# ---------------------------------------------------------------- topik bonus (dibuka dengan koin)
+# Jawaban selalu bilangan bulat positif. meta["expr"] dihitung ulang oleh unit test dengan cara lain
+# (mis. mencoba semua kandidat untuk FPB/KPK), jadi kunci jawaban diperiksa secara independen.
+def _bonus_q(prompt, ans, steps, expr):
+    return _input_q(prompt, Fraction(ans), str(ans), steps, {"expr": expr, "positive": True}, False, "Jawabanmu")
+
+
+def q_pattern(rng, level):
+    """Pola bilangan: suku berikutnya atau suku ke-n."""
+    kind = rng.choice(["next", "nth"]) if level == 2 else ("next" if level == 1 else rng.choice(["geo", "grow", "nth"]))
+    if kind == "next":
+        a, d = rng.randint(1, 20), rng.randint(2, 9)
+        if level == 2:   # pola menurun
+            a, d = rng.randint(40, 90), -rng.randint(3, 9)
+        seq = [a + i * d for i in range(4)]
+        ans = a + 4 * d
+        beda = f"naik {d}" if d > 0 else f"turun {-d}"
+        op = "+" if d > 0 else MINUS
+        steps = [f"Selisih tiap suku: pola {beda}.", f"Suku berikutnya = {seq[-1]} {op} {abs(d)} = {ans}."]
+        return _bonus_q(f"Lanjutkan pola: {', '.join(map(str, seq))}, \u2026 ?", ans, steps, f"{a}+4*({d})")
+    if kind == "nth":
+        a, d = rng.randint(1, 15), rng.randint(2, 9)
+        n = rng.randint(7, 10) if level == 2 else rng.randint(12, 20)
+        seq = [a + i * d for i in range(3)]
+        ans = a + (n - 1) * d
+        steps = [f"Selisih tiap suku = {d}.", f"Suku ke-{n} = {a} + ({n} \u2212 1) \u00d7 {d}.",
+                 f"= {a} + {(n - 1) * d} = {ans}."]
+        return _bonus_q(f"Pola {', '.join(map(str, seq))}, \u2026 Suku ke-{n} = ?", ans, steps, f"{a}+({n}-1)*{d}")
+    if kind == "geo":
+        a, r = rng.randint(1, 5), rng.choice([2, 3])
+        seq = [a * r ** i for i in range(4)]
+        ans = a * r ** 4
+        steps = [f"Tiap suku dikali {r}.", f"Suku berikutnya = {seq[-1]} \u00d7 {r} = {ans}."]
+        return _bonus_q(f"Lanjutkan pola: {', '.join(map(str, seq))}, \u2026 ?", ans, steps, f"{a}*{r}**4")
+    # grow: selisihnya bertambah 1 tiap suku
+    s0, inc = rng.randint(1, 10), rng.randint(1, 4)
+    seq = [s0]
+    for i in range(3):
+        seq.append(seq[-1] + inc + i)
+    ans = seq[-1] + inc + 3
+    steps = [f"Selisih antar suku: {inc}, {inc + 1}, {inc + 2}. Selisihnya naik 1 tiap kali.",
+             f"Selisih berikutnya = {inc + 3}.", f"Suku berikutnya = {seq[-1]} + {inc + 3} = {ans}."]
+    return _bonus_q(f"Lanjutkan pola: {', '.join(map(str, seq))}, \u2026 ?", ans, steps, f"{s0}+sum(range({inc},{inc}+4))")
+
+
+def _faktor(n):
+    return [d for d in range(1, n + 1) if n % d == 0]
+
+
+def q_fpb_kpk(rng, level):
+    """FPB dan KPK. Level 1: daftar faktor/kelipatan; level 2: dua bilangan lebih besar; level 3: tiga bilangan."""
+    if level == 3:
+        g_ = rng.randint(2, 6)
+        nums = rng.sample([2, 3, 4, 5, 6, 8, 9], 3)
+        a, b, c = (g_ * m for m in nums)
+        if rng.random() < .5:
+            x = gcd(a, b)
+            ans = gcd(x, c)
+            steps = [f"FPB {a} dan {b} = {x}.", f"FPB {x} dan {c} = {ans}."]
+            expr = f"max(d for d in range(1,{a}+1) if {a}%d==0 and {b}%d==0 and {c}%d==0)"
+            return _bonus_q(f"FPB dari {a}, {b}, dan {c} = ?", ans, steps, expr)
+        a, b, c = rng.sample([2, 3, 4, 5, 6, 8, 9, 10, 12], 3)
+        x = lcm(a, b)
+        ans = lcm(x, c)
+        steps = [f"KPK {a} dan {b} = {x}.", f"KPK {x} dan {c} = {ans}."]
+        expr = f"min(m for m in range(1,{a}*{b}*{c}+1) if m%{a}==0 and m%{b}==0 and m%{c}==0)"
+        return _bonus_q(f"KPK dari {a}, {b}, dan {c} = ?", ans, steps, expr)
+    hi = (4, 5) if level == 1 else (9, 9)
+    g_ = rng.randint(2, 6) if level == 1 else rng.randint(3, 9)
+    while True:
+        m, n = rng.randint(2, hi[0]), rng.randint(2, hi[1])
+        if m != n and gcd(m, n) == 1:
+            break
+    a, b = g_ * m, g_ * n
+    if rng.random() < .5:
+        ans = gcd(a, b)
+        steps = [f"Faktor {a}: {', '.join(map(str, _faktor(a)))}.", f"Faktor {b}: {', '.join(map(str, _faktor(b)))}.",
+                 f"Faktor yang sama dan paling besar = {ans}."]
+        expr = f"max(d for d in range(1,{a}+1) if {a}%d==0 and {b}%d==0)"
+        return _bonus_q(f"FPB dari {a} dan {b} = ?", ans, steps, expr)
+    ans = lcm(a, b)
+    if level == 1:
+        kel = lambda v: ", ".join(str(v * i) for i in range(1, ans // v + 1))
+        steps = [f"Kelipatan {a}: {kel(a)}.", f"Kelipatan {b}: {kel(b)}.", f"Kelipatan yang sama dan paling kecil = {ans}."]
+    else:
+        steps = [f"FPB {a} dan {b} = {gcd(a, b)}.", f"KPK = ({a} \u00d7 {b}) \u00f7 {gcd(a, b)} = {a * b} \u00f7 {gcd(a, b)} = {ans}."]
+    expr = f"min(m for m in range(1,{a}*{b}+1) if m%{a}==0 and m%{b}==0)"
+    return _bonus_q(f"KPK dari {a} dan {b} = ?", ans, steps, expr)
+
+
+
 TOPICS = {
     "bilangan-bulat": {
         "title": "Operasi Bilangan Bulat",
@@ -997,6 +1088,19 @@ TOPICS = {
         "title": "Statistika",
         "desc": "Rata-rata, median, modus, dan jangkauan data",
         "fn": q_statistics,
+    },
+    # Topik bonus: dibuka sekali dengan koin (harga dicek di browser), setelah itu terbuka selamanya
+    "pola-bilangan": {
+        "title": "Pola Bilangan",
+        "desc": "Menebak bilangan berikutnya dan suku ke-n",
+        "fn": q_pattern,
+        "bonus": {"harga": 60},
+    },
+    "fpb-kpk": {
+        "title": "FPB dan KPK",
+        "desc": "Faktor persekutuan terbesar dan kelipatan persekutuan terkecil",
+        "fn": q_fpb_kpk,
+        "bonus": {"harga": 100},
     },
 }
 
@@ -1072,8 +1176,15 @@ for _id, _title, _fn in _MORE:
 
 
 def list_topics():
-    return [{"id": k, "title": v["title"], "desc": v["desc"]} for k, v in TOPICS.items()
-            if not v.get("hidden")]
+    out = []
+    for k, v in TOPICS.items():
+        if v.get("hidden"):
+            continue
+        item = {"id": k, "title": v["title"], "desc": v["desc"]}
+        if v.get("bonus"):
+            item["bonus"] = dict(v["bonus"])   # {"harga": koin}
+        out.append(item)
+    return out
 
 
 def _opt_text(v, prefix=""):
@@ -1147,6 +1258,7 @@ def generate_set(topic, count=10, rng=None, choice_rate=0.3, difficulty=None):
         seen.add(q["prompt"])
         if q["type"] == "input" and rng.random() < choice_rate:
             q = to_choice(q, rng)
+        q["level"] = level   # dipakai server untuk menghitung poin leaderboard
         out.append(q)
     return out
 

@@ -6,11 +6,23 @@ const MIN_TIME = 1, MAX_TIME = 30, DEFAULT_TIME = 20; // batas waktu per soal (d
 const MIN_LIVES = 1, MAX_LIVES = 10, DEFAULT_LIVES = 3; // nyawa (Practice Mode)
 const DIFF_LABEL = { easy: "Easy", normal: "Normal", hard: "Hard" };
 
+// Quest selesai -> kabari anak (hadiahnya diambil di tab Quest)
+if (window.Quests) {
+  Quests.subscribe((_st, ev) => {
+    if (ev && ev.selesai && ev.selesai.length) setTimeout(() => toast("🎁 Quest selesai! Ambil hadiahnya di tab Quest"), 1200);
+  });
+}
+
+// Streak harian (api) dicatat oleh rewards.js (Orang 3). Suara sudah diputar di check().
+if (window.Rewards) {
+  Rewards.pengaturan.suaraOtomatis = false;
+}
+
 // Pilihan di menu (sebelum mulai). S.* di bawah = sesi kuis yang sedang/baru berjalan.
 const P = { topic: null, count: 10, difficulty: "normal", time: DEFAULT_TIME, lives: DEFAULT_LIVES };
 
 const S = { topic: null, count: 10, difficulty: "normal", time: DEFAULT_TIME, lives: null, livesLeft: 0, gameOver: false, qs: [], i: 0, score: 0, locked: false, selected: null, log: [], filter: "all", streak: 0,
-  timer: null, run: 0, checking: false, timedOut: false, pendingTimeout: false };
+  timer: null, run: 0, checking: false, timedOut: false, pendingTimeout: false, repair: false };
 
 // ---------- util ----------
 function esc(str) {
@@ -30,14 +42,22 @@ function rich(text) {
 const tabScroll = {};
 function restoreScroll(y) { requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" })); }
 
-const SCREENS = ["welcome", "auth", "map", "home", "akun", "materi", "quiz", "result"];
-const NAV_SCREENS = ["map", "home", "akun"];
+const SCREENS = ["welcome", "auth", "map", "home", "quest", "rank", "akun", "materi", "quiz", "result"];
+const NAV_SCREENS = ["map", "home", "quest", "rank", "akun"];
+
+// Header atas (nama + avatar). Koin & streak di sebelah kanan dipasang sendiri oleh rewards.js.
+function updateAppbar() {
+  const name = Auth.user && Auth.user.name ? Auth.user.name : "Guest";
+  $("ab-name").textContent = name;
+  $("ab-initial").textContent = name.trim().charAt(0) || "?";
+}
 
 function show(name) {
+  if (window.Mascot) Mascot.screen(name);
   for (const id of SCREENS) $(id).classList.toggle("hidden", id !== name);
   const card = document.querySelector("main.card");
   card.classList.toggle("plain", name !== "quiz"); // hanya layar soal yang memakai kartu putih
-  for (const k of ["map", "home", "akun", "materi", "welcome", "auth"]) card.classList.toggle("is-" + k, name === k);
+  for (const k of ["map", "home", "quest", "rank", "akun", "materi", "welcome", "auth"]) card.classList.toggle("is-" + k, name === k);
   // header materi / latihan: bar tetap di atas layar (di luar kartu)
   const bar = name === "materi" ? "materi" : name === "quiz" ? "quiz" : null;
   $("materi-bar").classList.toggle("hidden", bar !== "materi");
@@ -48,6 +68,9 @@ function show(name) {
   const withNav = NAV_SCREENS.includes(name);
   $("nav").classList.toggle("hidden", !withNav);
   document.body.classList.toggle("has-nav", withNav);
+  $("app-bar").classList.toggle("hidden", !withNav);        // header koin & streak tampil di semua tab
+  document.body.classList.toggle("has-appbar", withNav);
+  if (withNav) updateAppbar();
   MapBg.update(true);   // background ikon tampil di SEMUA layar (sesudah has-nav, supaya lebar layer benar)
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.go === name));
 }
@@ -74,6 +97,8 @@ const TOPIC_ICONS = {
   "persentase":       { file: "ikon_persentase.png",      w: 256 },
   "keliling-luas":    { file: "ikon_luas_keliling.png",   w: 246 },
   "statistika":       { file: "ikon_statistika.png",      w: 266 },
+  "pola-bilangan":    { file: "ikon_pola_bilangan.png",   w: 300 },
+  "fpb-kpk":          { file: "ikon_kpk_fpb.png",         w: 195 },
 };
 
 // ---------- background ikon topik (semua layar): besar, transparan 50%, parallax, mengayun pelan ----------
@@ -149,29 +174,76 @@ const MapBg = (() => {
   };
 })();
 
+let TOPIC_LIST = [];
+
 async function loadTopics() {
   const box = $("topics");
   try {
     const { topics } = await api("/api/topics");
-    box.innerHTML = "";
-    for (const t of topics) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "topic";
-      b.setAttribute("aria-pressed", "false");
-      const ico = TOPIC_ICONS[t.id];
-      b.innerHTML =
-        `<picture><source media="(max-width: 560px)" srcset="assets/papan_mobile.png"><img class="t-plank" src="assets/papan.png" alt="" width="1003" height="200"></picture>` +
-        `<picture><source media="(max-width: 560px)" srcset="assets/papan_mobile_hover.png?v=2"><img class="t-plank-hover" src="assets/papan_hover.png" alt="" width="1019" height="216"></picture>` +
-        `<span class="t-text"><span class="t-title">${esc(t.title)}</span><span class="t-desc">${esc(t.desc)}</span></span>` +
-        (ico ? `<img class="t-ico" src="assets/${ico.file}" alt="" style="--iw:${ico.w}" width="${ico.w}">` : "");
-      b.onclick = () => selectTopic(t, b);
-      box.appendChild(b);
-    }
+    TOPIC_LIST = topics;
+    renderTopics();
   } catch (e) {
     box.textContent = "Gagal memuat topik. Pastikan server Python sedang berjalan.";
   }
 }
+
+// Materi bonus (topik dengan harga) terkunci sampai dibeli dengan koin; sekali dibuka terbuka selamanya.
+const bonusTerkunci = (t) => !!(t.bonus && window.Rewards && !Rewards.sudahBuka(t.id));
+
+function renderTopics() {
+  const box = $("topics");
+  box.innerHTML = "";
+  for (const t of TOPIC_LIST) {
+    const locked = bonusTerkunci(t);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "topic" + (locked ? " locked" : "");
+    b.setAttribute("aria-pressed", "false");
+    const ico = TOPIC_ICONS[t.id];
+    b.innerHTML =
+      `<picture><source media="(max-width: 560px)" srcset="assets/papan_mobile.png"><img class="t-plank" src="assets/papan.png" alt="" width="1003" height="200"></picture>` +
+      `<picture><source media="(max-width: 560px)" srcset="assets/papan_mobile_hover.png?v=2"><img class="t-plank-hover" src="assets/papan_hover.png" alt="" width="1019" height="216"></picture>` +
+      `<span class="t-text"><span class="t-title">${esc(t.title)}${t.bonus ? ' <small class="t-tag">BONUS</small>' : ""}</span><span class="t-desc">${esc(t.desc)}</span></span>` +
+      (ico ? `<img class="t-ico" src="assets/${ico.file}" alt="" style="--iw:${ico.w}" width="${ico.w}">` : "") +
+      (locked ? `<span class="t-lock"><img src="assets/gembok.svg" alt="" width="40" height="40"><b>${t.bonus.harga} koin</b></span>` : "");
+    if (locked) b.setAttribute("aria-label", `${t.title}, terkunci. Buka dengan ${t.bonus.harga} koin`);
+    b.onclick = () => (locked ? openBuy(t) : selectTopic(t, b));
+    box.appendChild(b);
+  }
+}
+
+// Gembok ikut berubah kalau materi dibuka dari mana pun (mis. tab lain)
+if (window.Rewards) Rewards.subscribe((_s, ev) => { if (ev && (ev.jenis === "buka" || ev.jenis === "sinkron") && TOPIC_LIST.length) renderTopics(); });
+
+// Dialog beli materi bonus
+let buyTopic = null;
+function openBuy(t) {
+  buyTopic = t;
+  const koin = Rewards.getState().koin, harga = t.bonus.harga, kurang = harga - koin;
+  $("buy-judul").textContent = t.title;
+  $("buy-teks").innerHTML = kurang > 0
+    ? `Koinmu <b>${koin}</b>, belum cukup untuk membuka materi ini (<b>${harga} koin</b>). Kurang <b>${kurang} koin</b> lagi. Kerjakan quest dan latihan untuk mengumpulkan koin!`
+    : `Buka <b>${esc(t.title)}</b> dengan <b>${harga} koin</b>? Koinmu sekarang <b>${koin}</b>. Sekali dibuka, materi ini terbuka selamanya.`;
+  $("buy-ok").classList.toggle("hidden", kurang > 0);
+  $("buy-batal").textContent = kurang > 0 ? "Oke" : "Nanti dulu";
+  $("buy").classList.remove("hidden");
+  (kurang > 0 ? $("buy-batal") : $("buy-ok")).focus();
+}
+function closeBuy() { $("buy").classList.add("hidden"); buyTopic = null; }
+$("buy-batal").onclick = closeBuy;
+$("buy").addEventListener("click", (e) => { if (e.target === $("buy")) closeBuy(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("buy").classList.contains("hidden")) closeBuy(); });
+$("buy-ok").onclick = () => {
+  const t = buyTopic;
+  if (!t) return;
+  const r = Rewards.buka(t.id, t.bonus.harga);
+  closeBuy();
+  if (!r.ok) return toast("Koinmu belum cukup");
+  renderTopics();
+  const btn = [...$("topics").querySelectorAll(".topic")][TOPIC_LIST.findIndex((x) => x.id === t.id)];
+  if (btn) { selectTopic(t, btn); btn.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  toast(`🔓 ${t.title} terbuka!`);
+};
 
 // ---------- pengaturan Practice Mode: topik, jumlah soal, kesulitan, waktu ----------
 function selectTopic(topic, btn) {
@@ -244,6 +316,7 @@ async function startTopic(topic, opts = {}) {
     S.gameOver = false;
     S.topic = topic;
     S.opts = opts;
+    S.repair = false;
     S.origin = opts.origin || "practice";   // kembali ke map atau ke Practice Mode
     S.node = opts.node || null;             // langkah di Map Belajar (null kalau dari Practice)
     S.qs = data.questions;
@@ -417,6 +490,7 @@ async function onTimeout() {
     return showResult();
   }
   toast("⏰ Waktu habis!");
+  if (window.Mascot) Mascot.waktu();
   next();
 }
 
@@ -588,6 +662,7 @@ async function check() {
   S.log.push({
     status: res.correct ? "correct" : "wrong",
     prompt: q.prompt,
+    qobj: q,   // dipakai tombol "Ulangi soal yang salah"
     yourAnswer: q.type === "choice" ? rich(q.options[answer]) : esc(String(answer).trim()),
     correctAnswer: rich(res.answer_text),
     steps: res.steps || [],
@@ -595,6 +670,16 @@ async function check() {
   });
   setTheme(res.correct ? "correct" : "wrong");
   if (!res.correct) loseLife();
+  // Suara jawaban benar / salah (sound.js, Orang 3)
+  if (window.Sound) { if (res.correct) Sound.benar(); else Sound.salah(); }
+  if (window.Mascot) { if (res.correct) Mascot.benar("", S.streak); else Mascot.salah(); }
+  // Streak harian: jawaban pertama hari ini menyalakan api
+  if (window.Rewards && !S.repair) {   // soal perbaikan tidak menambah statistik & koin jawaban
+    const r = Rewards.onAnswer(res.correct, S.topic.title || S.topic.id);
+    if (r && r.hariBaru) {
+      setTimeout(() => toast(r.streak > 1 ? `🔥 ${r.streak} hari berturut-turut!` : "🔥 Api streak menyala! Main lagi besok ya"), 400);
+    }
+  }
 
   const steps = (res.steps || []).map((x) => `<li>${rich(x)}</li>`).join("");
   if (res.correct) {
@@ -665,9 +750,24 @@ function showResult() {
   } else {
     msg.classList.add("hidden");
   }
-  Auth.record({ topic: S.topic.title, difficulty: S.node ? null : S.difficulty, correct: nOk, total,
+  if (!S.repair) Auth.record({ topic: S.topic.title, difficulty: S.node ? null : S.difficulty, correct: nOk, total,
     mode: S.node ? (S.node.timed ? "review" : "map") : "practice" });   // riwayat per akun (diabaikan kalau belum login)
+  // Bonus usaha: kuis dikerjakan sampai habis (+koin), atau soal salah berhasil diperbaiki (+koin)
+  const bonus = $("bonus-msg");
+  bonus.classList.add("hidden");
+  if (window.Rewards) {
+    const got = S.repair ? Rewards.onPerbaikan(nOk) : Rewards.onKuisSelesai({ dijawab: S.log.length, total, gameOver: S.gameOver });
+    if (got.koin > 0) {
+      bonus.textContent = S.repair ? `🔧 +${got.koin} koin karena kamu memperbaiki soal yang salah!` : `⭐ +${got.koin} koin bonus karena menyelesaikan semua soal!`;
+      bonus.classList.remove("hidden");
+    }
+  }
+  if (window.Quests && !S.repair) Quests.onKuisSelesai({ dijawab: nOk + nBad });   // quest "selesaikan kuis"
+  const salahLagi = S.log.filter((x) => x.status === "wrong" && x.qobj).length;
+  $("btn-repair").classList.toggle("hidden", salahLagi === 0);
+  $("btn-repair").textContent = `Ulangi ${salahLagi} soal yang salah`;
   show("result");
+  if (window.Mascot) Mascot.hasil(total ? Math.round((nOk / total) * 100) : 0);
   window.scrollTo(0, 0);
   animateRing(nOk, nBad, nSkip, total);
   try { renderReview(); } catch (e) { console.error(e); }
@@ -765,6 +865,26 @@ $("btn-next").onclick = next;
 $("btn-back").onclick = goMenu;
 $("btn-menu").onclick = goMenu;
 $("btn-retry").onclick = () => startTopic(S.topic, S.opts);
+$("btn-repair").onclick = startRepair;
+
+// Ulangi soal yang tadi dijawab salah (soal yang sama; waktu habis tidak ikut karena soalnya sudah ditutup server)
+function startRepair() {
+  const qs = S.log.filter((x) => x.status === "wrong" && x.qobj).map((x) => x.qobj);
+  if (!qs.length) return;
+  S.qs = qs;
+  S.count = qs.length;
+  S.node = null;            // perbaikan tidak mengubah progres Map Belajar
+  S.repair = true;
+  S.livesLeft = S.lives || 0;
+  S.gameOver = false;
+  S.i = 0; S.score = 0; S.log = []; S.filter = "all"; S.streak = 0;
+  S.run++;
+  updateStreak(false);
+  renderHearts();
+  $("topic-title").textContent = `Perbaiki: ${S.topic.title}`;
+  show("quiz");
+  renderQuestion();
+}
 $("btn-start").onclick = startFromMenu;
 
 // Jumlah soal / waktu / nyawa: hanya angka (maks. sesuai FIELDS); Enter = Mulai
@@ -1347,20 +1467,109 @@ document.querySelectorAll(".nav-btn").forEach((b) => {
       showMap();
     } else {
       if (go === "akun") renderAkun();
-      show(go === "akun" ? "akun" : "home");
+      if (go === "quest" && window.Quests) { Quests.bukaBulanIni(); Quests.render(); }
+      if (go === "rank") renderRank();
+      show(["akun", "quest", "rank"].includes(go) ? go : "home");
       if (saved) restoreScroll(saved.y); else window.scrollTo(0, 0);
     }
   };
 });
+// ---------- peringkat (leaderboard akun terdaftar; poin dihitung server, permanen) ----------
+async function renderRank() {
+  const box = $("rank-isi"), sub = $("rank-sub");
+  box.innerHTML = '<p class="rank-info">Memuat peringkat…</p>';
+  let lb;
+  try {
+    if (Auth.user && window.GameStore) await GameStore.kirimSekarang(false);   // quest yang baru diambil ikut terhitung
+    lb = await api("/api/leaderboard");
+  } catch (e) {
+    box.innerHTML = '<p class="rank-info">Gagal memuat peringkat. Pastikan server berjalan.</p>';
+    return;
+  }
+  const me = lb.me;
+  if (Auth.user && me && me.rank) {
+    Auth.user.points = me.points;
+    sub.innerHTML = `Poinmu <b>${me.points}</b> · Peringkat <b>#${me.rank}</b> dari ${lb.total} pemain`;
+  } else if (Auth.user) {
+    sub.textContent = "Kamu belum punya poin, jadi belum masuk peringkat. Selesaikan dan ambil quest di tab Quest untuk mulai mengumpulkan poin!";
+  } else {
+    sub.textContent = "Semua akun terdaftar bersaing di sini lewat poin quest. Poin terbanyak ada di paling atas.";
+  }
+  let html = "";
+  if (!Auth.user) {
+    html += '<div class="rank-guest"><p>Kamu masuk sebagai Guest, jadi belum ikut peringkat. Masuk dengan akunmu untuk mengumpulkan poin quest!</p>' +
+      '<button id="rank-login" class="primary wide" type="button">Masuk / Daftar</button></div>';
+  }
+  // Podium 1-3 (urutan tampil: 2 - 1 - 3). Kosong = "-" dan 0 poin.
+  const slot = (n) => lb.top.find((r) => r.rank === n) || { rank: n, name: "-", points: 0, kosong: true };
+  html += '<div class="podium" role="list">' + [2, 1, 3].map((n) => {
+    const r = slot(n);
+    const huruf = r.kosong ? "" : esc((r.name || "?").trim().charAt(0));
+    return `<div class="pod p${n}${r.me ? " me" : ""}${r.kosong ? " kosong" : ""}" role="listitem" aria-label="Peringkat ${n}: ${esc(r.name)}, ${r.kosong ? "belum ada" : r.points + " poin"}">` +
+      `<div class="pod-av" aria-hidden="true">${huruf}</div>` +
+      `<div class="pod-name" title="${esc(r.name)}">${esc(r.name)}${r.me ? " <small>(kamu)</small>" : ""}</div>` +
+      `<div class="pod-blok"><img src="assets/podium_${n}.png" alt="" draggable="false">` +
+      `<span class="pod-pts"><b>${r.kosong ? "-" : r.points}</b><small>poin</small></span></div></div>`;
+  }).join("") + "</div>";
+  const lainnya = lb.top.filter((r) => r.rank > 3);   // peringkat 4 dst. tetap berupa daftar
+  const rowHtml = (r, kamu) =>
+    `<li class="rank-row${kamu ? " me" : ""}">` +
+    `<span class="rank-no">${r.rank}</span>` +
+    `<span class="rank-av" aria-hidden="true">${esc((r.name || "?").trim().charAt(0))}</span>` +
+    `<span class="rank-name">${esc(r.name)}${kamu ? " <small>(kamu)</small>" : ""}</span>` +
+    `<span class="rank-pts">${r.points} <small>poin</small></span></li>`;
+  if (lainnya.length) html += '<ol class="rank-list" start="4">' + lainnya.map((r) => rowHtml(r, r.me)).join("") + "</ol>";
+  if (me && me.rank && !lb.top.some((r) => r.me)) {
+    html += '<p class="rank-gap">⋮</p><ol class="rank-list" start="' + me.rank + '">' + rowHtml(me, true) + "</ol>";
+  }
+  box.innerHTML = html;
+  const bl = $("rank-login");
+  if (bl) bl.onclick = () => Auth.openAuth("akun", "login");
+}
+
+// Popup konfirmasi di dalam situs (pengganti confirm() bawaan browser). Mengembalikan Promise<boolean>.
+function konfirmasi({ judul, teks, ok = "Ya", batal = "Batal", bahaya = false }) {
+  return new Promise((selesai) => {
+    const el = $("konfirm"), btnOk = $("konfirm-ok"), btnBatal = $("konfirm-batal");
+    $("konfirm-judul").textContent = judul;
+    $("konfirm-teks").textContent = teks;
+    btnOk.textContent = ok; btnBatal.textContent = batal;
+    btnOk.classList.toggle("buy-bahaya", bahaya);
+    const tutup = (hasil) => {
+      el.classList.add("hidden");
+      btnOk.onclick = btnBatal.onclick = el.onclick = null;
+      document.removeEventListener("keydown", tombol);
+      selesai(hasil);
+    };
+    const tombol = (e) => { if (e.key === "Escape") tutup(false); };
+    btnOk.onclick = () => tutup(true);
+    btnBatal.onclick = () => tutup(false);
+    el.onclick = (e) => { if (e.target === el) tutup(false); };
+    document.addEventListener("keydown", tombol);
+    el.classList.remove("hidden");
+    btnBatal.focus();   // tombol aman dulu yang terfokus, supaya Enter tidak langsung menghapus
+  });
+}
+
 async function confirmReset() {
   if (Auth.user) {
-    if (!confirm("Hapus semua progres dan riwayat latihan di akunmu? Akunnya tetap ada.")) return;
-    await Auth.resetData();
+    const ya = await konfirmasi({
+      judul: "Hapus semua data?",
+      teks: "Progres, riwayat latihan, koin, streak, dan quest di akunmu akan dihapus. Akunnya tetap ada. Ini tidak bisa dibatalkan.",
+      ok: "Hapus", batal: "Batal", bahaya: true });
+    if (!ya) return;
+    if (!(await Auth.resetData())) return;   // gagal di server: jangan hapus apa pun di perangkat ini
+    if (window.GameStore) await GameStore.reset();   // koin, streak, quest
     toast("Data dihapus");
   } else {
-    if (!confirm("Hapus semua progres Map Belajar di perangkat ini?")) return;
+    const ya = await konfirmasi({
+      judul: "Hapus data di perangkat ini?",
+      teks: "Progres Map Belajar, koin, streak, dan quest di perangkat ini akan dihapus. Ini tidak bisa dibatalkan.",
+      ok: "Hapus", batal: "Batal", bahaya: true });
+    if (!ya) return;
     resetProg();
-    toast("Progres dihapus");
+    if (window.GameStore) await GameStore.reset();   // koin, streak, quest milik Guest
+    toast("Data dihapus");
   }
   renderAkun();
 }
@@ -1371,11 +1580,14 @@ showMap();
 
 // Data akun datang dari server setelah halaman terbuka; tampilkan ulang layar yang sedang aktif
 Auth.onChange = () => {
+  updateAppbar();
+  if (window.GameStore) GameStore.pindah(Auth.user ? Auth.user.id : null);   // koin/streak/quest milik akun yang login
   if (!$("map").classList.contains("hidden")) { mapScrollY = null; showMap(); }
   if (!$("akun").classList.contains("hidden")) renderAkun();
 };
 // Layar pertama: sudah login / pernah pilih Guest -> Map Belajar; selain itu tampilan awal
 Auth.init().then(() => {
+  if (window.GameStore) GameStore.pindah(Auth.user ? Auth.user.id : null);
   if (Auth.user || Auth.isGuest()) showMap(); else show("welcome");
   document.body.classList.remove("booting");
 });

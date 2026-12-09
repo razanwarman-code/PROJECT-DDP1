@@ -468,6 +468,29 @@ class GeneratorTests(unittest.TestCase):
                         self.assertTrue(opt.isdigit() and int(opt) > 0, f"{topic}/seed{seed}: {q['options']}")
 
 
+
+class TestTopikBonus(unittest.TestCase):
+    """Topik bonus dibuka dengan koin di browser; server hanya menyebut harganya."""
+
+    def test_daftar_topik_memuat_harga(self):
+        bonus = {x["id"]: x["bonus"]["harga"] for x in g.list_topics() if "bonus" in x}
+        self.assertEqual(bonus, {"pola-bilangan": 60, "fpb-kpk": 100})
+        for harga in bonus.values():
+            self.assertTrue(30 <= harga <= 100)
+        biasa = [x for x in g.list_topics() if "bonus" not in x]
+        self.assertEqual(len(biasa), 7)
+
+    def test_semua_level_menghasilkan_soal_berbeda(self):
+        for topic in ("pola-bilangan", "fpb-kpk"):
+            for level in g.DIFFICULTY:
+                for seed in range(100):
+                    qs = g.generate_set(topic, 10, random.Random(seed), choice_rate=0, difficulty=level)
+                    self.assertEqual(len({q["prompt"] for q in qs}), 10, f"{topic}/{level}/{seed}")
+                    for q in qs:
+                        self.assertGreater(q["answer"], 0)
+                        self.assertEqual(q["answer"].denominator, 1)
+
+
 class TestDifficultyDanJumlah(unittest.TestCase):
     """Pilihan Easy/Normal/Hard dan jumlah soal 1-100 dari menu web."""
 

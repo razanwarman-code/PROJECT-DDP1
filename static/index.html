@@ -6,11 +6,22 @@
   <title>Hitungo</title>
   <!-- Ikon tab browser: taruh gambar PNG persegi (disarankan 512x512) bernama favicon.png di folder static/ -->
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="stylesheet" href="style.css?v=44">
+  <link rel="stylesheet" href="style.css?v=51">
 </head>
 <body class="booting">
   <!-- Background semua layar: ikon topik besar & transparan, bergerak lebih lambat dari halaman (parallax). Diisi app.js (MapBg). -->
   <div id="map-bg" class="map-bg hidden" aria-hidden="true"><div id="map-bg-inner" class="map-bg-inner"></div></div>
+
+  <!-- Header semua tab (Map, Practice, Quest, Peringkat, Akun): nama pemain + koin & streak -->
+  <header id="app-bar" class="appbar hidden">
+    <div class="ab-in">
+      <div class="ab-user">
+        <div class="ab-avatar" aria-hidden="true"><span id="ab-initial">?</span></div>
+        <span id="ab-name" class="ab-name">Guest</span>
+      </div>
+      <div class="ab-stats" data-rewards-widget="koin streak" data-rewards-opsi="label"></div>
+    </div>
+  </header>
 
   <main class="card plain is-map">
 
@@ -120,6 +131,19 @@
       <button id="form-back" class="text-link back" type="button">← Kembali</button>
     </section>
 
+    <!-- Quest: harian, streak, bulanan, kalender (quests.js) -->
+    <section id="quest" class="screen hidden">
+      <h1>Quest</h1>
+      <div id="quest-isi"></div>
+    </section>
+
+    <!-- Peringkat (leaderboard akun terdaftar) -->
+    <section id="rank" class="screen hidden">
+      <h1>Peringkat</h1>
+      <p id="rank-sub" class="sub"></p>
+      <div id="rank-isi" class="rank-isi"></div>
+    </section>
+
     <!-- Akun -->
     <section id="akun" class="screen hidden">
       <h1>Akun Saya</h1>
@@ -129,7 +153,7 @@
         <div id="akun-guest">
           <p class="akun-lead guest-text">Anda masuk sebagai Guest,<br>login untuk menyimpan progres!</p>
           <button id="btn-login" class="primary wide" type="button">Masuk</button>
-          <button id="btn-reset-guest" class="text-link small muted" type="button">Hapus progres di perangkat ini</button>
+          <button id="btn-reset-guest" class="text-link small muted" type="button">Hapus data di perangkat ini</button>
         </div>
 
         <!-- Sudah login -->
@@ -195,6 +219,7 @@
         <div class="paper">
           <h1 class="paper-title">Hasilmu...</h1>
           <p id="pass-msg" class="pass-msg hidden"></p>
+          <p id="bonus-msg" class="pass-msg bonus-msg hidden"></p>
 
           <div class="paper-row">
             <div id="ring" class="ring" role="img" aria-label="Skor">
@@ -206,6 +231,8 @@
               <div class="rb rb-skip" style="--w:360"><img src="assets/tidak_terjawab.png" alt="" width="360" height="62"><span id="rb-skip">0 Tidak Terjawab</span></div>
             </div>
           </div>
+
+          <div class="repair-wrap"><button id="btn-repair" class="repair-btn hidden" type="button">Ulangi soal yang salah</button></div>
 
           <div class="paper-actions">
             <button id="btn-retry" class="img-btn tilt-a" type="button" style="--w:412"><img src="assets/coba_lagi.png" alt="Coba lagi" width="412" height="124"></button>
@@ -249,12 +276,45 @@
     <button class="nav-btn" type="button" data-go="home">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 27l2-7L22 5l5 5L12 25z"/><path d="M19 8l5 5"/></svg>
       <span>Practice</span></button>
+    <button class="nav-btn" type="button" data-go="quest">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="13" width="24" height="15" rx="3"/><path d="M4 17a3 3 0 0 1 3-3h18a3 3 0 0 1 3 3v2H4z"/><rect x="14" y="17" width="4" height="6" rx="1"/><path d="M16 4v4M10 6l1.5 3M22 6l-1.5 3"/></svg>
+      <span>Quest</span></button>
+    <button class="nav-btn" type="button" data-go="rank">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 5h14v8a7 7 0 0 1-14 0z"/><path d="M9 8H4v2a5 5 0 0 0 5 5M23 8h5v2a5 5 0 0 1-5 5"/><path d="M16 20v5M10 28h12"/></svg>
+      <span>Peringkat</span></button>
     <button class="nav-btn" type="button" data-go="akun">
       <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="11" r="5"/><path d="M5 28c1-6 6-9 11-9s10 3 11 9"/></svg>
       <span>Akun Saya</span></button>
   </nav>
   <div id="toast" class="toast hidden" role="status"></div>
-  <script src="auth.js?v=3"></script>
-  <script src="app.js?v=40"></script>
+  <!-- Dialog beli materi bonus -->
+  <div id="buy" class="buy-latar hidden" role="dialog" aria-modal="true" aria-labelledby="buy-judul">
+    <div class="buy-box">
+      <h2 id="buy-judul"></h2>
+      <p id="buy-teks"></p>
+      <div class="buy-aksi">
+        <button id="buy-batal" class="buy-btn" type="button">Nanti dulu</button>
+        <button id="buy-ok" class="buy-btn buy-utama" type="button">Buka</button>
+      </div>
+    </div>
+  </div>
+  <!-- Popup konfirmasi umum (mis. Hapus data) -->
+  <div id="konfirm" class="buy-latar hidden" role="dialog" aria-modal="true" aria-labelledby="konfirm-judul">
+    <div class="buy-box">
+      <h2 id="konfirm-judul"></h2>
+      <p id="konfirm-teks"></p>
+      <div class="buy-aksi">
+        <button id="konfirm-batal" class="buy-btn" type="button">Batal</button>
+        <button id="konfirm-ok" class="buy-btn buy-utama" type="button">Ya</button>
+      </div>
+    </div>
+  </div>
+  <script src="auth.js?v=4"></script>
+  <script src="gamestore.js?v=1"></script>
+  <script src="sound.js?v=16"></script>
+  <script src="rewards.js?v=20"></script>
+  <script src="quests.js?v=5"></script>
+  <script src="mascot.js?v=1"></script>
+  <script src="app.js?v=45"></script>
 </body>
 </html>

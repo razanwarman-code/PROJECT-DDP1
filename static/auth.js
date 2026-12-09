@@ -56,7 +56,7 @@ const Auth = (() => {
     try { await call("/api/progress/reset", {}); } catch (e) { handle(e); }
   };
   A.resetData = async () => {   // "Hapus data": progres + riwayat, akun tetap
-    try { apply(await call("/api/data/reset", {})); } catch (e) { handle(e); }
+    try { apply(await call("/api/data/reset", {})); return true; } catch (e) { handle(e); return false; }
   };
   A.record = (r) => {   // riwayat satu sesi latihan
     if (!A.user) return;
@@ -210,6 +210,7 @@ const Auth = (() => {
 
   async function loggedIn(me) {
     apply(me);
+    if (window.GameStore) GameStore.pindah(A.user && A.user.id);   // koin/streak/quest berpindah ke milik akun ini (akun baru = 0)
     await mergeGuest();
     pendingEmail = "";
     for (const id of ["f-email", "f-password", "f-code", "f-name"]) el(id).value = "";
@@ -304,8 +305,10 @@ const Auth = (() => {
   el("pw-toggle").onclick = () => setPwVisible(el("f-password").type === "password");
   el("f-code").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6); });
   el("btn-logout").onclick = async () => {
+    if (window.GameStore) { try { await GameStore.kirimSekarang(false); } catch (e) { /* abaikan */ } }   // simpan dulu sebelum sesi berakhir
     try { await call("/api/auth/logout", {}); } catch (e) { /* tetap keluar di sisi browser */ }
     clearUser();
+    if (window.GameStore) GameStore.pindah(null);   // kembali ke data Guest di perangkat ini
     A.setGuest(false);
     show("welcome");
     window.scrollTo(0, 0);

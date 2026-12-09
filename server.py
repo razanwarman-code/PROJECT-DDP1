@@ -7,6 +7,7 @@ API:
     GET  /api/questions?topic=pecahan&count=10&difficulty=normal
          count 1-100 (bilangan bulat), difficulty easy | normal | hard (kosong: naik bertahap 1 -> 3)
          nilai di luar aturan -> 400
+    GET  /api/leaderboard                               -> peringkat akun terdaftar (poin terbanyak di atas, permanen)
     POST /api/check   {"id": "...", "answer": "1/2"}   (pilihan ganda: answer = nomor opsi)
     POST /api/reveal  {"id": "..."}   waktu habis: kirim kunci jawaban, soal ditutup
 
@@ -20,6 +21,7 @@ Akun (lihat auth.py), semua POST berbody JSON:
     POST /api/auth/logout
     POST /api/auth/forgot   {email}                     -> kirim kode reset password
     POST /api/auth/reset    {email, code, password}
+    GET  /api/game  /  POST /api/game {rewards, quests}  -> progres koin, streak, quest milik akun (per akun, lintas perangkat)
     POST /api/progress      {done: ["id", ...]}         -> simpan langkah Map Belajar yang selesai
     POST /api/progress/reset
     POST /api/history       {topic, difficulty, mode, correct, total}
@@ -47,7 +49,7 @@ LOCK = threading.Lock()
 BUILD = "login-google v3 (cookie g_state diperbaiki)"
 COOKIE = "mq_session"
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "") == "1"   # set 1 kalau situs dilayani lewat HTTPS
-ACCOUNT_POSTS = ("/api/auth/", "/api/progress", "/api/history", "/api/data/")
+ACCOUNT_POSTS = ("/api/auth/", "/api/progress", "/api/history", "/api/data/", "/api/game")
 MAX_STORE = 10000  # sesi 100 soal memakai 100 slot, jadi cukup untuk ~100 sesi sekaligus
 
 
@@ -73,6 +75,12 @@ def session_from_cookie_header(header):
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
+
+    def end_headers(self):
+        # File statis selalu diperiksa ulang ke server, supaya setelah update browser tidak memakai versi lama dari cache
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
 
     def _json(self, data, status=200, cookie=None):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -107,7 +115,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": "Permintaan ditolak."}, 403)
         try:
             length = int(self.headers.get("Content-Length", 0))
-            if not 0 <= length <= 20_000:
+            if not 0 <= length <= (300_000 if path == "/api/game" else 20_000):
                 raise ValueError
             body = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(body, dict):
@@ -146,6 +154,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "Silakan login dulu."}, 401)
             if path == "/api/progress":
                 return self._json({"progress": auth.add_progress(user["id"], body.get("done"))})
+            if path == "/api/game":
+                if body.get("akun") != user["id"]:   # data milik akun lain (sesi sudah berganti): jangan disimpan
+                    return self._json({"error": "Akun tidak cocok."}, 409)
+                auth.set_game(user["id"], body)
+                return self._json({"ok": True})
             if path == "/api/progress/reset":
                 auth.reset_progress(user["id"])
                 return self._json({"progress": []})
@@ -164,6 +177,16 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/api/topics":
             return self._json({"topics": generator.list_topics()})
+
+        if url.path == "/api/game":   # koin/streak/quest milik akun yang login
+            user = auth.user_from_token(self._token())
+            if not user:
+                return self._json({"error": "Silakan login dulu."}, 401)
+            return self._json({"data": auth.get_game(user["id"])})
+
+        if url.path == "/api/leaderboard":
+            user = auth.user_from_token(self._token())
+            return self._json(auth.leaderboard(user["id"] if user else None))
 
         if url.path == "/api/me":
             user = auth.user_from_token(self._token())

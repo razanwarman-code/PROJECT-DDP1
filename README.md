@@ -1,121 +1,73 @@
 # Hitungo
 
-Web latihan soal: pilih topik, jumlah soal (1-100), dan tingkat kesulitan (Easy / Normal / Hard),
-lalu tekan Mulai. Layar hijau kalau benar dan merah kalau salah.
-Frontend HTML/CSS/JS, backend Python (pustaka standar, tanpa install).
+Hitungo adalah web belajar matematika dengan tampilan buku tulis bergaya doodle. Soal dibuat otomatis oleh server sehingga tidak pernah habis, dan jawabannya langsung diperiksa.
+Frontend menggunakan HTML/CSS/JS, sedangkan backend menggunakan Python (pustaka standar, tanpa perlu instalasi tambahan).
 
-## Cara menjalankan
-
-1. Pasang **Python 3** (python.org). Tidak perlu `pip install` apa pun, semuanya pustaka bawaan.
-2. Ekstrak zip ke satu folder, lalu buka terminal di folder itu (di VS Code: *File > Open Folder*, lalu *Terminal > New Terminal*).
-3. Jalankan servernya:
-
-       python3 server.py        # alternatif: python server.py  atau  py server.py
-
-   Output terminal akan menjadi `Server jalan di http://localhost:8000`.
-4. Buka **http://localhost:8000** di browser.
-5. Berhenti dengan **Ctrl+C** di terminal.
-
-Catatan:
-- Akun, progres, dan riwayat disimpan di `data/app.db` **di komputer masing-masing** (dibuat otomatis saat pertama jalan),
-  jadi tidak ikut terbawa antar komputer.
-- Daftar dengan email + password langsung jadi tanpa kode email, tidak perlu setelan apa pun.
-- Tombol **Masuk dengan Google** butuh internet, `localhost:8000` (port 8000 harus kosong), dan email Google yang boleh login
-  (lihat "Login dengan Google" di bawah). Kalau tidak bisa dipakai, login email tetap berfungsi.
-- Kalau muncul `origin_mismatch` dari Google: alamat di browser bukan `http://localhost:8000` persis.
-- Jangan bagikan file `.env` yang berisi password email (SMTP). `.env` bawaan hanya berisi Client ID Google yang bersifat publik.
-
-Menjalankan test: `python3 -m unittest -v` (termasuk `test_auth.py`).
-
-## Background ikon
-
-Di semua layar ada background ikon topik yang besar, transparan 50%, mengayun pelan di porosnya, dan bergerak lebih
-lambat daripada halaman saat di-scroll (parallax, terasa "jauh"). Kodenya `MapBg` di `static/app.js`, gayanya di akhir
-`static/style.css`. Yang bisa diatur:
-- transparansi: `--map-bg-opacity` (style.css)
-- kecepatan parallax: `K` (app.js; 1 = ikut scroll, 0 = diam)
-- kecepatan dan besar ayunan: `--dur` dan `--amp` (app.js)
-Pengguna dengan pengaturan "kurangi animasi" di sistemnya mendapat background yang diam.
+**Fitur utama**
+- **Map Belajar**: jalur belajar berurutan (Materi -> Latihan -> Review) untuk 7 bagian: Operasi Bilangan Bulat, Pecahan,
+  Persamaan Linear, Pertidaksamaan, Persentase, Keliling dan Luas, Statistika.
+- **Practice Mode**: pilih topik, jumlah soal (1-100), tingkat kesulitan (Easy / Normal / Hard), waktu per soal, dan nyawa,
+  lalu tekan **Mulai**. Layar akan menyala hijau jika jawaban benar dan merah jika salah.
+- **Quest, koin, dan streak**: quest harian/bulanan, perolehan koin dari jawaban benar dan penyelesaian quest, serta topik bonus yang dapat dibuka dengan koin.
+- **Peringkat**: menampilkan 50 akun teratas berdasarkan total poin quest.
+- **Akun**: daftar menggunakan email (verifikasi kode opsional), login dengan Google, atau masuk sebagai Guest. Progres akun tersimpan di server.
+- **Maskot dan efek suara**: bereaksi otomatis saat jawaban benar, salah, atau waktu habis.
 
 ## Struktur
 
-    generator.py    pembuat soal + pengecek jawaban (inti)
-    server.py       server web + API
-    auth.py         akun: database SQLite, hash password, sesi, kirim email verifikasi
-    static/         index.html, style.css, app.js, auth.js (UI login/daftar)
-    data/app.db     database akun (dibuat otomatis, tidak ikut git)
-    static/assets/  gambar pita & tombol layar hasil
-    static/fonts/   BryndanWriteBook.ttf (font tulisan tangan; cek lisensi sebelum dipakai publik)
-    test_generator.py
+    hitungoo/
+    ├── server.py            server web + API (menyajikan static/ dan endpoint /api/...)
+    ├── generator.py         pembuat soal + pengecek jawaban (inti), daftar TOPICS
+    ├── auth.py              akun: database SQLite, hash password, sesi, poin peringkat, kirim email verifikasi
+    ├── .env.example         contoh pengaturan SMTP/Google (salin jadi .env; .env tidak ikut git)
+    ├── test_generator.py    test pembuat soal
+    ├── test_auth.py         test akun dan sesi
+    ├── test_game.py         test simpan koin/quest per akun (/api/game)
+    ├── test_leaderboard.py  test peringkat
+    ├── tests/               test JS (rewards, quests, gamestore): node --test tests/*.test.js
+    ├── data/app.db          database akun (dibuat otomatis, tidak ikut git)
+    └── static/              semua yang dibuka di browser
+        ├── index.html       semua layar (map, practice, soal, hasil, quest, peringkat, akun)
+        ├── style.css        seluruh gaya; animasi dan fitur tambahan ada di bagian bawah
+        ├── app.js           logika utama: Map Belajar, Practice Mode, layar soal dan hasil
+        ├── auth.js          UI login/daftar
+        ├── gamestore.js     penyimpanan koin/streak/quest per akun
+        ├── rewards.js       koin, streak
+        ├── quests.js        quest harian/bulanan dan kalender streak
+        ├── mascot.js        maskot
+        ├── sound.js         efek suara dan bacakan soal
+        ├── assets/          gambar UI (papan, pita, tombol, ikon topik, logo), SVG koin/api/medali/gembok,
+        │                    dan suara di suara/
+        └── fonts/           BryndanWriteBook.ttf
 
-## Menambah topik baru
+## Cara menjalankan
 
-1. Di `generator.py`, buat fungsi `q_namatopik(rng, level)` yang mengembalikan soal
-   (lihat `q_linear` sebagai contoh paling sederhana). `level` 1-3 = mudah ke sulit.
-2. Daftarkan di dictionary `TOPICS`. Tombol di web muncul otomatis.
-3. Tambahkan cara verifikasi di `test_generator.py` (field `meta` dipakai untuk itu).
+1. Pasang **Python 3** (python.org). Tidak perlu menjalankan `pip install`, seluruhnya menggunakan pustaka bawaan.
+2. Ekstrak arsip zip ke dalam satu folder, lalu buka terminal di folder tersebut (di VS Code: *File > Open Folder*, lalu *Terminal > New Terminal*).
+3. Jalankan server:
 
-Pecahan ditulis di soal sebagai `{1/2}` dan dirender jadi pecahan bersusun oleh `app.js`.
+       python3 server.py        # alternatif: python server.py  atau  py server.py
 
-## Pengaturan sebelum mulai
+   Terminal akan menampilkan pesan `Server jalan di http://localhost:8000`.
+4. Buka **http://localhost:8000** di browser.
+5. Hentikan server kapan saja dengan menekan **Ctrl+C** di terminal.
 
-Urutan di menu: topik (papan kayu) -> papan **Pengaturan**: Jumlah Soal -> Easy/Normal/Hard -> Waktu per Soal -> Nyawa -> tombol Mulai.
-Mulai baru aktif kalau topik sudah dipilih dan jumlah soal, waktu per soal, serta nyawa valid.
+Catatan:
+- Data akun, progres, dan riwayat latihan disimpan di `data/app.db` **pada masing-masing komputer** (dibuat otomatis saat server pertama kali dijalankan), sehingga tidak otomatis berpindah antar komputer.
+- Tanpa pengaturan SMTP di `.env`, pendaftaran menggunakan email dan password langsung aktif tanpa kode verifikasi email.
+- Tombol **Masuk dengan Google** memerlukan koneksi internet, berjalan di `http://localhost:8000` (pastikan port 8000 tidak dipakai aplikasi lain), dan menggunakan email Google yang terdaftar (lihat bagian "Login dengan Google" di bawah). Jika tidak digunakan, login menggunakan email biasa tetap berjalan normal.
+- Jika muncul galat `origin_mismatch` dari Google: pastikan alamat yang dibuka di browser persis `http://localhost:8000`.
+- Jangan bagikan file `.env` yang berisi kredensial email (SMTP). File `.env.example` bawaan hanya memuat contoh konfigurasi.
 
-Tampilan papan Pengaturan memakai aset `papan_pengaturan`, `btn_minus/plus`, `input_angka`, `diff_*` (+ `diff_*_off` versi abu-abu untuk yang tidak dipilih),
-`btn_mulai`, `nyawa`, `cog` + `cog_bayangan` (roda gigi di pojok yang berputar di porosnya, bayangannya ikut berputar; kecepatan: `cog-spin` di `style.css`).
-Tombol - / + bisa ditahan untuk mengulang. Semua ukuran memakai satuan `cqw` (persen lebar papan), jadi skalanya ikut lebar layar.
-
-- Topik yang diklik tetap tampil seperti saat di-hover (membesar, glow kuning, judul kuning), `.topic.selected` di `style.css`.
-- Jumlah soal: hanya bilangan bulat 1-100 (`MIN_COUNT`/`MAX_COUNT` di `app.js`, `MAX_COUNT` di `generator.py`).
-  Divalidasi di browser dan diulang di server (`/api/questions` membalas 400 kalau tidak valid).
-- Kesulitan: Easy = level 1, Normal = level 2, Hard = level 3 untuk semua soal di set itu
-  (`DIFFICULTY` di `generator.py`). Tanpa parameter `difficulty`, `generate_set` tetap naik bertahap 1 -> 3.
-- Nyawa: bilangan bulat 1-10, bawaan 3 (`MIN_LIVES`/`MAX_LIVES`/`DEFAULT_LIVES` di `app.js`). Jawaban salah atau waktu habis = -1 nyawa; nyawa habis -> langsung ke hasil akhir
-  (soal yang belum sempat dikerjakan dihitung Tidak Terjawab). Hati ditampilkan di bawah bar progres. Hanya untuk Practice Mode; Map Belajar tanpa nyawa.
-- Waktu per soal: bilangan bulat 1-30 detik, bawaan 20 (`MIN_TIME`/`MAX_TIME`/`DEFAULT_TIME` di `app.js`). Berlaku sama untuk semua soal.
-- Pengaturan ini hanya untuk Practice Mode. Map Belajar tetap 10 soal naik bertahap; latihan biasa tanpa timer, Review 20 detik (30 untuk soal panjang).
-- "Coba lagi" di layar hasil memakai topik, jumlah, kesulitan, waktu per soal, dan nyawa yang sama.
-
-## Menu topik
-
-Tiap topik tampil sebagai papan kayu (`assets/papan.png`, versi hover `assets/papan_hover.png`)
-dengan ikon di kanan. Ikon dipetakan per id topik di `TOPIC_ICONS` (bagian atas `app.js`);
-topik baru tanpa ikon tetap muncul, hanya teks.
-
-## Layar soal
-Papan = tempat soal (huruf mengecil otomatis untuk soal cerita), note kuning = pilihan & kotak isian. Aset di `static/assets/` (`papan_soal`, `note_1..4`, `btn_back`, `btn_periksa`).
-
-## Animasi
-
-Semua animasi ada di bagian paling bawah `static/style.css`.
-Angka yang sering diubah ada di `:root`: `--combo-peak` (besar "pop" combo),
-`--hover-grow` (tombol bergambar), `--hover-grow-sm` (Periksa/Lanjut), `--topic-grow` (papan topik), `--sway-deg` (besar goyang miring).
-Hover hanya aktif di perangkat dengan mouse dan dimatikan jika sistem meminta "reduce motion".
-
-
-## Map Belajar
-Halaman utama sekarang **Map Belajar** (jalur seperti Duolingo): Materi → Latihan soal untuk 7 bagian: Operasi Bilangan Bulat, Pecahan, Persamaan Linear, Pertidaksamaan, Persentase, Keliling dan Luas, Statistika (sama dengan topik di Practice Mode).
-- Langkah terbuka berurutan. Materi selesai setelah tombol "Selesai" ditekan; latihan lulus kalau benar minimal 7 dari 10 (`PASS` di `app.js`).
-- Progres tersimpan di browser (localStorage). Reset lewat menu **Akun Saya**.
-- Menambah langkah/materi: edit `SECTIONS` dan `MATERI` di `static/app.js`. Latihan per langkah ada di `generator.py` (topik tersembunyi seperti `bb-tambah`, `pc-cerita`, `pl-dua`, `pt-balik`, `ps-diskon`, `kl-segitiga`, `st-median`; tidak muncul di Practice).
-- Tiap bagian ditutup **Review** (diberi nama topiknya; soal campuran satu topik, timer 20 detik per soal, 30 detik untuk soal cerita panjang; lulus kalau benar minimal 7 dari 10).
-- Menu topik lama sekarang bernama **Practice Mode** (sidebar kiri; di HP menu ada di bawah).
-
+Menjalankan pengujian unit (backend): `python3 -m unittest -v` (termasuk `test_auth.py`).
 
 ## Akun (login / sign up dengan email)
 
-Layar yang ada (`static/index.html`, logikanya di `static/auth.js`):
-- **Tampilan awal** (logo `static/assets/logo.png`): tombol *Masuk* dan *Masuk sebagai Guest*. Muncul kalau belum login dan belum memilih Guest; pilihan Guest diingat di perangkat. *Log Out* membawa kembali ke sini.
-- **Masuk / Daftar**: form di layar sendiri (Daftar lewat link "Daftar sekarang"; Lupa password di sebelah label password).
-- **Akun Saya**: Guest melihat ajakan login; yang sudah login melihat nama, email, statistik, *Log Out*, dan *Hapus data* (menghapus progres + riwayat latihan; akunnya tetap ada).
+- **Tampilan awal** (logo `static/assets/logo.png`): menyediakan tombol **Masuk** dan **Masuk sebagai Guest**. Layar ini muncul jika pengguna belum login dan belum memilih mode Guest; pilihan Guest akan diingat di perangkat. Menekan **Log Out** akan mengembalikan pengguna ke layar ini.
+- **Masuk / Daftar**: formulir autentikasi pada layar tersendiri (daftar akun baru melalui tautan *"Daftar sekarang"*; pemulihan kata sandi melalui tautan *"Lupa password"* di sebelah label password).
+- **Akun Saya**: pengguna Guest akan melihat ajakan untuk masuk/daftar; pengguna yang sudah login akan melihat nama, email, statistik latihan (jumlah sesi, soal benar, akurasi, dan 5 latihan terakhir), tombol **Log Out**, serta tombol **Hapus data** (menghapus progres Map Belajar, riwayat latihan, serta data koin/streak/quest dan poin peringkat, sementara akun tetap tersimpan).
 
-Ringkasnya: Setelah login, progres Map Belajar
-dan riwayat latihan (sesi, soal benar, akurasi, 5 latihan terakhir) disimpan **di server per akun**, jadi ikut
-ke perangkat mana pun. Progres yang sudah dibuat sebagai tamu otomatis digabung ke akun saat login pertama.
-
-Alur: Sign Up (nama, email, password min. 8) -> kode 6 angka dikirim ke email -> masukkan kode -> otomatis login.
-Ada juga **Lupa password** (kode reset lewat email) dan **Log Out**.
+Setelah login, progres Map Belajar, riwayat latihan, serta data koin, streak, dan quest disimpan **di server per akun**, sehingga dapat diakses dari perangkat mana pun. Progres Map Belajar yang sebelumnya dikerjakan dalam mode Guest akan otomatis digabungkan ke akun saat login.
 
 ### Mengaktifkan email asli (SMTP)
 
@@ -123,20 +75,12 @@ Ada juga **Lupa password** (kode reset lewat email) dan **Log Out**.
    Untuk Gmail: aktifkan verifikasi 2 langkah, buat *App password*, pakai itu sebagai `SMTP_PASSWORD`
    (bukan password Gmail biasa). Layanan lain (Brevo, Mailgun, SendGrid, Zoho) juga bisa lewat SMTP.
 2. Jalankan `python3 server.py`. Baris "Email: SMTP aktif" muncul di terminal kalau terbaca.
-3. Tanpa `.env` (SMTP belum disetel) Sign Up **langsung jadi tanpa kode email**. Kalau kamu ingin tetap memakai kode
+3. Tanpa `.env` (SMTP belum disetel) Sign Up **langsung jadi tanpa kode email**. Kalau ingin tetap memakai kode
    tanpa SMTP, set `EMAIL_VERIFY=on`: kode dicetak di terminal server (mode dev).
 4. `EMAIL_VERIFY=off` mematikan verifikasi walaupun SMTP sudah disetel; `on` mewajibkannya. Bawaannya `auto`.
    Tanpa verifikasi, siapa pun bisa mendaftar dengan email orang lain, dan "Lupa password" disembunyikan.
 
-Catatan: Gmail membatasi ~500 email/hari dan cocok untuk tugas/demo. Untuk dipakai banyak orang,
-pakai layanan email transaksional dan alamat pengirim dari domain sendiri.
-
-### Keamanan yang sudah ada
-
-Password di-hash (scrypt + salt), tidak pernah disimpan polos. Sesi = cookie acak `HttpOnly` + `SameSite=Lax`
-(30 hari, disimpan sebagai hash). Kode verifikasi berlaku 15 menit, maksimal 5 kali salah, kirim ulang tiap 60 detik.
-Login dibatasi 8 percobaan gagal per 15 menit. Pesan error login sama untuk email salah/password salah.
-Reset password mengeluarkan semua sesi lama. Kalau dipasang online, wajib HTTPS dan set `COOKIE_SECURE=1`.
+Catatan: Gmail membatasi ~500 email/hari
 
 ### Login dengan Google
 
@@ -150,19 +94,30 @@ tidak tampil dan login email + password jalan seperti biasa. Tidak ada pustaka t
 3. Salin Client ID ke `.env`: `GOOGLE_CLIENT_ID=...apps.googleusercontent.com`, lalu jalankan ulang `python3 server.py`
    (terminal menulis `Login Google: aktif`). Buka lewat `http://localhost:8000`.
 
-Cara kerjanya: tombol Google menghasilkan ID token, browser mengirimnya ke `POST /api/auth/google`, server meminta Google
-memeriksa tanda tangannya (`oauth2.googleapis.com/tokeninfo`) lalu memastikan `aud` = Client ID kita, `iss` = Google, belum
-kedaluwarsa, dan `email_verified` = true. Setelah itu sesi cookie yang sama dengan login biasa dipakai.
-- Email Google baru langsung dibuatkan akun (sudah terverifikasi, tanpa kode email).
-- Kalau emailnya sudah punya akun, akun itu dihubungkan (progres dan riwayatnya tetap). Akun yang daftar manual tapi belum
-  sempat verifikasi akan kehilangan passwordnya saat dihubungkan, supaya tidak bisa dibajak.
-- Akun yang dibuat lewat Google tidak punya password. Kalau mau, pakai **Lupa password** untuk membuat satu (butuh SMTP).
-- Server butuh akses internet keluar ke `oauth2.googleapis.com`. Database lama otomatis diberi kolom `google_sub`.
+## Map Belajar
 
-## Header materi & latihan
+Halaman utama aplikasi adalah **Map Belajar** (alur belajar bertahap): rangkaian **Materi -> Latihan** untuk 7 bagian utama, yaitu Operasi Bilangan Bulat, Pecahan, Persamaan Linear, Pertidaksamaan, Persentase, Keliling dan Luas, serta Statistika.
+- Setiap langkah terbuka secara berurutan. Langkah **Materi** selesai setelah tombol **Selesai** ditekan, sedangkan langkah **Latihan** dinyatakan lulus apabila menjawab benar minimal 7 dari 10 soal.
+- Untuk akun terdaftar, progres disimpan di server (`data/app.db`); untuk pengguna Guest, progres disimpan secara lokal di browser (`localStorage`). Progres Map Belajar dapat diulang dari awal melalui menu **Akun Saya**.
+- Setiap bagian ditutup dengan tahap **Review** (soal campuran dari seluruh subtopik dalam bagian tersebut dengan batas waktu 20 detik per soal, atau 30 detik untuk soal cerita panjang; lulus jika benar minimal 7 dari 10 soal).
 
-Layar materi dan latihan memakai bar kayu `.topbar` yang menempel di tepi atas layar (di luar kartu, `position: fixed`).
-- Materi: hanya nama materi (awalan "Materi:" dibuang otomatis di `showMateri`).
-- Latihan: label kecil **Latihan** (atau **Review** untuk langkah Review di map), nama topik di bawahnya, nomor soal `2/10`, dan bar progres biru di tepi bawah bar.
-- Tinggi bar diatur lewat `--topbar-h` (`body.bar-materi` / `body.bar-quiz` di `style.css`); `body.has-topbar` memberi ruang di atas kartu.
-- Nama yang tampil di header bisa diganti per langkah lewat opsi `name` pada `startTopic` (riwayat tetap memakai `topic.title`).
+## Practice Mode
+
+Menu untuk berlatih soal secara bebas sesuai topik dan pengaturan yang diinginkan (termasuk topik bonus **Pola Bilangan** seharga 60 koin dan **FPB dan KPK** seharga 100 koin yang dapat dibuka secara permanen menggunakan koin). Tombol **Mulai** baru aktif setelah topik dipilih dan seluruh angka pengaturan valid. Tombol **-** / **+** dapat ditahan untuk mengubah nilai dengan cepat.
+- **Jumlah soal**: bilangan bulat antara 1–100 (bawaan 10).
+- **Tingkat kesulitan**: **Easy** (level 1), **Normal** (level 2), atau **Hard** (level 3) untuk seluruh soal dalam satu sesi.
+- **Nyawa**: bilangan bulat antara 1–10 (bawaan 3). Setiap jawaban salah atau waktu habis mengurangi 1 nyawa; jika nyawa habis, sesi langsung berakhir dan sisa soal dicatat sebagai *Tidak Terjawab*. Ikon hati ditampilkan di bawah bar progres.
+- **Waktu per soal**: bilangan bulat antara 1–30 detik (bawaan 20 detik), berlaku sama untuk setiap soal.
+- Seluruh pengaturan di atas hanya berlaku pada **Practice Mode**. Pada **Map Belajar**, jumlah soal tetap 10 dengan tingkat kesulitan naik bertahap, tanpa batas nyawa, serta tanpa timer pada latihan biasa (timer hanya aktif pada tahap **Review**).
+- Pada layar hasil, tersedia tombol untuk mengulangi soal yang salah (memberikan koin untuk jawaban yang berhasil diperbaiki tanpa mengubah riwayat sesi) serta tombol **Coba lagi** dengan pengaturan yang sama.
+
+## Quest
+
+- **Koin, streak, dan quest tersimpan per akun**. Akun baru selalu dimulai dari 0. Data milik akun terdaftar disinkronkan ke server sehingga terbawa ke perangkat lain, sedangkan data Guest hanya tersimpan di browser perangkat tersebut dan tidak digabungkan saat login. Server juga menolak penyimpanan data apabila identitas akun tidak sesuai dengan sesi yang aktif.
+- **Quest harian** diperbarui secara otomatis setiap pukul **00:00 WIB** (UTC+7), terlepas dari pengaturan zona waktu perangkat. Perhitungan hari streak dan kalender streak juga menggunakan patokan waktu WIB yang sama. Daftar quest harian berlaku seragam untuk semua pemain dan tidak berubah saat halaman dimuat ulang.
+
+## Peringkat
+
+- Tab **Peringkat** menampilkan 50 akun terdaftar teratas dari database (`users.points`) beserta posisi peringkat akunmu jika berada di luar 50 besar (hanya akun dengan poin lebih dari 0 yang ditampilkan).
+- Papan peringkat bersifat **permanen** (tidak direset harian maupun mingguan). Pengguna Guest tidak memiliki akun sehingga hanya dapat melihat daftar peringkat tanpa ikut tercatat di dalamnya.
+- Poin peringkat berasal dari total poin quest yang diklaim pada tab **Quest** (maksimal kenaikan 25 poin per hari WIB). Jika terdapat dua akun atau lebih dengan jumlah poin yang sama, akun yang lebih dulu mencapai poin tersebut akan menempati posisi lebih atas.

@@ -17,6 +17,7 @@ import sqlite3
 import ssl
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -166,6 +167,25 @@ def init_db():
             cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
             if "google_sub" not in cols:   # database lama (sebelum Login Google): tambah kolomnya
                 c.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
+            if "points" not in cols:       # leaderboard: poin permanen per akun
+                c.execute("ALTER TABLE users ADD COLUMN points INTEGER NOT NULL DEFAULT 0")
+            if "points_at" not in cols:    # kapan poin terakhir bertambah (penentu urutan kalau poin sama)
+                c.execute("ALTER TABLE users ADD COLUMN points_at INTEGER NOT NULL DEFAULT 0")
+            if "game" not in cols:         # progres koin/streak/quest per akun (JSON; dikirim browser, dipakai lintas perangkat)
+                c.execute("ALTER TABLE users ADD COLUMN game TEXT")
+            if "pts_seen" not in cols:     # poin peringkat = total poin quest; kolom ini mencatat total quest yang sudah dihitung
+                c.execute("ALTER TABLE users ADD COLUMN pts_seen INTEGER NOT NULL DEFAULT 0")
+                c.execute("ALTER TABLE users ADD COLUMN pts_day TEXT")
+                c.execute("ALTER TABLE users ADD COLUMN pts_today INTEGER NOT NULL DEFAULT 0")
+                # migrasi: poin lama (dari jawaban) diganti total poin quest akun masing-masing
+                for r in c.execute("SELECT id, game FROM users WHERE game IS NOT NULL").fetchall():
+                    try:
+                        total = quest_total(json.loads(r["game"]).get("quests"))
+                    except (ValueError, AttributeError):
+                        total = 0
+                    c.execute("UPDATE users SET points=?, pts_seen=?, points_at=? WHERE id=?",
+                              (total, total, int(time.time()) if total else 0, r["id"]))
+                c.execute("UPDATE users SET points=0, pts_seen=0, points_at=0 WHERE game IS NULL")
             c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub) WHERE google_sub IS NOT NULL")
         _INIT_DONE.add(path)
 
@@ -555,10 +575,13 @@ def reset_progress(user_id):
 
 
 def reset_data(user_id):
-    """Hapus progres Map Belajar + riwayat latihan. Akunnya sendiri tetap ada."""
+    """Hapus progres Map Belajar + riwayat latihan + data game (koin, streak, quest) dan poin peringkat.
+    Akunnya sendiri tetap ada. Batas poin harian (pts_day/pts_today) sengaja tidak di-nol-kan, supaya
+    hapus-data tidak bisa dipakai untuk mengulang quest demi poin lebih dari batas harian."""
     with db() as c:
         c.execute("DELETE FROM progress WHERE user_id=?", (user_id,))
         c.execute("DELETE FROM history WHERE user_id=?", (user_id,))
+        c.execute("UPDATE users SET game=NULL, points=0, points_at=0, pts_seen=0 WHERE id=?", (user_id,))
 
 
 def add_history(user_id, topic, difficulty, mode, correct, total):
@@ -577,15 +600,126 @@ def add_history(user_id, topic, difficulty, mode, correct, total):
                   "(SELECT id FROM history WHERE user_id=? ORDER BY id DESC LIMIT ?)", (user_id, user_id, MAX_HISTORY))
 
 
+# ---------------------------------------------------------------- progres game per akun (koin, streak, quest)
+GAME_KEYS = ("rewards", "quests")
+GAME_MAX_CHARS = 120_000   # per bagian
+
+
+def get_game(user_id):
+    """Data game akun, atau None kalau akun ini belum pernah menyimpan (artinya mulai dari 0)."""
+    with db() as c:
+        row = c.execute("SELECT game FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row or not row["game"]:
+        return None
+    try:
+        return json.loads(row["game"])
+    except ValueError:
+        return None
+
+
+# Poin peringkat = total poin quest (yang diambil di layar Quest), seumur akun. Quest dihitung di browser, jadi server
+# membatasi kenaikannya: paling banyak QUEST_POIN_MAKS_HARI per hari WIB (1 quest api 5 + 2 quest lain 10 = 25).
+QUEST_POIN_MAKS_HARI = 25
+_WIB = timezone(timedelta(hours=7))
+
+
+def quest_total(quests_json):
+    """Jumlah semua poin quest bulanan dari data quest ({"poin": {"2026-12": 25, ...}})."""
+    try:
+        d = json.loads(quests_json) if isinstance(quests_json, str) else quests_json
+        poin = d.get("poin", {}) if isinstance(d, dict) else {}
+        return sum(max(0, min(1_000_000, v)) for v in poin.values() if isinstance(v, int) and not isinstance(v, bool))
+    except (ValueError, AttributeError):
+        return 0
+
+
+def _sync_points(c, user_id, total):
+    """Naikkan poin peringkat sebesar kenaikan total quest (dibatasi per hari WIB). Poin tidak pernah turun."""
+    u = c.execute("SELECT points, pts_seen, pts_day, pts_today FROM users WHERE id=?", (user_id,)).fetchone()
+    if not u or total <= u["pts_seen"]:
+        return
+    today = datetime.now(_WIB).strftime("%Y-%m-%d")
+    used = u["pts_today"] if u["pts_day"] == today else 0
+    gain = min(total - u["pts_seen"], max(0, QUEST_POIN_MAKS_HARI - used))
+    if gain <= 0:
+        return
+    c.execute("UPDATE users SET points = points + ?, points_at = ?, pts_seen = pts_seen + ?, pts_day = ?, pts_today = ? WHERE id=?",
+              (gain, int(time.time()), gain, today, used + gain, user_id))
+
+
+def set_game(user_id, data):
+    if not isinstance(data, dict):
+        raise AuthError("Data tidak valid.")
+    clean = {}
+    for k in GAME_KEYS:
+        v = data.get(k)
+        if v is None:
+            continue
+        if not isinstance(v, str) or len(v) > GAME_MAX_CHARS:
+            raise AuthError("Data tidak valid.")
+        try:
+            if not isinstance(json.loads(v), dict):
+                raise ValueError
+        except ValueError:
+            raise AuthError("Data tidak valid.")
+        clean[k] = v
+    with db() as c:
+        c.execute("UPDATE users SET game=? WHERE id=?", (json.dumps(clean), user_id))
+        if "quests" in clean:
+            _sync_points(c, user_id, quest_total(clean["quests"]))
+    return clean
+
+
+# ---------------------------------------------------------------- leaderboard (permanen, bukan harian/mingguan)
+LEADERBOARD_SIZE = 50
+
+
+def add_points(user_id, n):
+    """Tambah poin akun secara langsung (dipakai tes dan perawatan). Poin peringkat normalnya datang dari quest lewat _sync_points."""
+    if not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= 100:
+        return None
+    with db() as c:
+        c.execute("UPDATE users SET points = points + ?, points_at = ? WHERE id=?", (n, int(time.time()), user_id))
+        return c.execute("SELECT points FROM users WHERE id=?", (user_id,)).fetchone()["points"]
+
+
+# Urutan: poin terbanyak dulu; kalau sama, yang lebih dulu mencapainya (points_at kecil), lalu id akun.
+_ORDER = "points DESC, points_at ASC, id ASC"
+
+
+def leaderboard(user_id=None):
+    """Papan peringkat akun terdaftar yang punya poin (poin 0 tidak ditampilkan; guest tidak punya akun jadi tidak ikut).
+    Hanya nama & poin yang dikirim. "me" berisi rank=None kalau akun yang login belum punya poin."""
+    with db() as c:
+        rows = c.execute(f"SELECT id, name, points FROM users WHERE verified=1 AND points > 0 ORDER BY {_ORDER} LIMIT ?",
+                         (LEADERBOARD_SIZE,)).fetchall()
+        total = c.execute("SELECT COUNT(*) n FROM users WHERE verified=1 AND points > 0").fetchone()["n"]
+        top = [{"rank": i + 1, "name": r["name"], "points": r["points"], "me": r["id"] == user_id} for i, r in enumerate(rows)]
+        me = next((r for r in top if r["me"]), None)
+        if user_id and not me:
+            u = c.execute("SELECT points, points_at, name FROM users WHERE id=?", (user_id,)).fetchone()
+            if u and u["points"] <= 0:
+                me = {"rank": None, "name": u["name"], "points": 0, "me": True}   # punya akun, tapi belum masuk papan
+            elif u:
+                ahead = c.execute(
+                    "SELECT COUNT(*) n FROM users WHERE verified=1 AND (points > ? OR (points = ? AND points_at < ?) "
+                    "OR (points = ? AND points_at = ? AND id < ?))",
+                    (u["points"], u["points"], u["points_at"], u["points"], u["points_at"], user_id)).fetchone()["n"]
+                me = {"rank": ahead + 1, "name": u["name"], "points": u["points"], "me": True}
+    return {"top": top, "me": me, "total": total}
+
+
 def me_payload(user):
     with db() as c:
         agg = c.execute("SELECT COUNT(*) n, COALESCE(SUM(correct),0) ok, COALESCE(SUM(total),0) total "
                         "FROM history WHERE user_id=?", (user["id"],)).fetchone()
+        row = c.execute("SELECT points FROM users WHERE id=?", (user["id"],)).fetchone()
+        points = row["points"] if row else 0
         recent = [dict(r) for r in c.execute(
             "SELECT topic, difficulty, mode, correct, total, at FROM history WHERE user_id=? ORDER BY id DESC LIMIT 5",
             (user["id"],))]
     return {
-        "user": {"name": user["name"], "email": user["email"]},
+        "user": {"id": user["id"], "name": user["name"], "email": user["email"], "points": points},
         "progress": get_progress(user["id"]),
         "stats": {"sessions": agg["n"], "correct": agg["ok"], "total": agg["total"]},
         "history": recent,
