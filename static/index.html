@@ -6,9 +6,12 @@
   <title>Hitungo</title>
   <!-- Ikon tab browser: taruh gambar PNG persegi (disarankan 512x512) bernama favicon.png di folder static/ -->
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="stylesheet" href="style.css?v=38">
+  <link rel="stylesheet" href="style.css?v=44">
 </head>
 <body class="booting">
+  <!-- Background semua layar: ikon topik besar & transparan, bergerak lebih lambat dari halaman (parallax). Diisi app.js (MapBg). -->
+  <div id="map-bg" class="map-bg hidden" aria-hidden="true"><div id="map-bg-inner" class="map-bg-inner"></div></div>
+
   <main class="card plain is-map">
 
     <!-- Map Belajar (halaman utama) -->
@@ -252,6 +255,6 @@
   </nav>
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="auth.js?v=3"></script>
-  <script src="app.js?v=35"></script>
+  <script src="app.js?v=40"></script>
 </body>
 </html>

@@ -27,6 +27,16 @@ Catatan:
 
 Menjalankan test: `python3 -m unittest -v` (termasuk `test_auth.py`).
 
+## Background ikon
+
+Di semua layar ada background ikon topik yang besar, transparan 50%, mengayun pelan di porosnya, dan bergerak lebih
+lambat daripada halaman saat di-scroll (parallax, terasa "jauh"). Kodenya `MapBg` di `static/app.js`, gayanya di akhir
+`static/style.css`. Yang bisa diatur:
+- transparansi: `--map-bg-opacity` (style.css)
+- kecepatan parallax: `K` (app.js; 1 = ikut scroll, 0 = diam)
+- kecepatan dan besar ayunan: `--dur` dan `--amp` (app.js)
+Pengguna dengan pengaturan "kurangi animasi" di sistemnya mendapat background yang diam.
+
 ## Struktur
 
     generator.py    pembuat soal + pengecek jawaban (inti)

@@ -48,6 +48,7 @@ function show(name) {
   const withNav = NAV_SCREENS.includes(name);
   $("nav").classList.toggle("hidden", !withNav);
   document.body.classList.toggle("has-nav", withNav);
+  MapBg.update(true);   // background ikon tampil di SEMUA layar (sesudah has-nav, supaya lebar layer benar)
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.go === name));
 }
 
@@ -74,6 +75,79 @@ const TOPIC_ICONS = {
   "keliling-luas":    { file: "ikon_luas_keliling.png",   w: 246 },
   "statistika":       { file: "ikon_statistika.png",      w: 266 },
 };
+
+// ---------- background ikon topik (semua layar): besar, transparan 50%, parallax, mengayun pelan ----------
+const MapBg = (() => {
+  const root = $("map-bg"), inner = $("map-bg-inner");
+  // K = seberapa cepat background bergerak dibanding halaman (1 = ikut scroll, 0 = diam).
+  // Makin kecil makin terasa "jauh". Pengguna yang memilih mengurangi animasi mendapat background diam.
+  const K = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 0.4;
+  let on = false, builtFor = "", raf = 0;
+
+  // pengacak berbiji tetap: susunan ikon selalu sama setiap kali dibuka
+  function seeded(a) {
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function build() {
+    if (!on) return;
+    const vw = root.clientWidth, vh = window.innerHeight;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
+    const need = Math.ceil(vh + maxScroll * K + 240);          // tinggi yang cukup untuk seluruh perjalanan scroll
+    const key = vw + "x" + need;
+    if (key === builtFor) return;
+    builtFor = key;
+    const base = Math.min(300, Math.max(150, vw * 0.3));       // ukuran ikon: besar di layar lebar, ~150px di HP
+    const gutter = (vw - document.querySelector("main.card").offsetWidth) / 2;   // ruang kosong di kiri/kanan konten layar ini
+    const icons = Object.values(TOPIC_ICONS), rand = seeded(7), sway = seeded(11);   // sway terpisah: susunan ikon tidak berubah
+    inner.style.height = need + "px";
+    inner.textContent = "";
+    const frag = document.createDocumentFragment();
+    for (let i = 0, y = -30; y < need; i++, y += base * (0.85 + rand() * 0.4)) {
+      const w = base * (0.85 + rand() * 0.4);
+      const left = i % 2 === 0;                                  // selang-seling kiri / kanan
+      let x;
+      if (gutter >= 120) {                                       // layar lebar: ikon tinggal di sisi kiri/kanan jalur
+        const lo = left ? -0.1 * w : vw - gutter - 30, hi = left ? gutter + 30 - 0.9 * w : vw - 0.9 * w;
+        x = lo + rand() * Math.max(0, hi - lo);
+      } else {                                                   // HP: ikon boleh berada di belakang jalur
+        x = left ? vw * (-0.05 + rand() * 0.25) : vw * (0.62 + rand() * 0.26);
+      }
+      const img = new Image();
+      img.src = "assets/" + icons[(i * 3) % icons.length].file;  // 3 & 7 saling prima: semua ikon bergantian
+      img.alt = ""; img.decoding = "async"; img.draggable = false;
+      // miring dasar + ayunan kiri-kanan di porosnya (CSS .map-bg-inner img): tiap ikon beda kecepatan & fase
+      img.style.cssText = `left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;width:${w.toFixed(0)}px;` +
+                          `--r:${((rand() - 0.5) * 30).toFixed(1)}deg;--amp:${(4 + sway() * 3).toFixed(1)}deg;` +
+                          `--dur:${(16 + sway() * 10).toFixed(1)}s;--delay:-${(sway() * 20).toFixed(1)}s`;
+      frag.append(img);
+    }
+    inner.append(frag);
+  }
+
+  function frame() {
+    raf = 0;
+    inner.style.transform = `translate3d(0, ${-Math.round(window.scrollY * K)}px, 0)`;
+  }
+  function tick() { if (on && !raf) raf = requestAnimationFrame(frame); }
+
+  window.addEventListener("scroll", tick, { passive: true });
+  window.addEventListener("resize", () => { builtFor = ""; build(); tick(); });
+  new ResizeObserver(build).observe(document.body);            // tinggi halaman berubah (mis. peta selesai dirender)
+
+  return {
+    update(visible) {
+      on = visible;
+      root.classList.toggle("hidden", !visible);
+      if (visible) { builtFor = ""; build(); tick(); }
+    },
+  };
+})();
 
 async function loadTopics() {
   const box = $("topics");
